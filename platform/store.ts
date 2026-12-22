@@ -12,6 +12,13 @@ create table if not exists sessions(hash text primary key,email text references 
 create table if not exists spaces(id integer primary key,name text unique,budget integer default 0,balance integer default 0 check(balance between 0 and 9000000000000),plan text,expires integer default 0,quota integer default 0,used integer default 0 check(used between 0 and quota));
 create table if not exists members(space integer references spaces,email text references users,role text,budget integer default 0,primary key(space,email));
 create table if not exists removed_budgets(space integer references spaces,email text references users,budget integer not null,primary key(space,email));
+create table if not exists client_passes(
+ id integer primary key autoincrement, hash text unique not null,
+ session text not null references sessions(hash) on delete cascade,
+ space integer not null, email text not null,
+ foreign key(space,email) references members(space,email) on delete cascade
+);
+create index if not exists passes_session on client_passes(session);
 create table if not exists keys(id integer primary key,space integer references spaces,email text references users,name text,prefix text,hash text unique,revoked integer default 0);
 create table if not exists providers(name text primary key,slot text,enabled integer);
 create table if not exists models(name text primary key,provider text references providers,remote text,price integer,enabled integer);

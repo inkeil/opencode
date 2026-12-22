@@ -4,6 +4,8 @@
   "type": "module",
   "scripts": {
     "start": "bun server.ts",
+    "client": "bun client/index.ts",
+    "desktop": "bun client/index.ts desktop",
     "typecheck": "bun check --no-script"
   }
 }

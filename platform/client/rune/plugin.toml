@@ -1,0 +1,6 @@
+id = "prism"
+name = "棱镜工作区"
+version = "1.0.0"
+contract = "1.5"
+description = "打开当前客户端的工作区、套餐和用量"
+entry = "init.js"

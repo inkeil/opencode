@@ -52,6 +52,10 @@ curl -N "$base/chat/completions" \
 
 ## OpenCode v2
 
+推荐使用[棱镜客户端](client/README.md)。在 platform 目录运行 `bun run desktop` 打开登录窗口，或运行 `bun run client login me@example.org` 登录 CLI。客户端自动同步工作区、模型、余额和套餐用量，使用客户端时可以跳过上面的个人密钥创建步骤。
+
+### 手动配置已有 API Key
+
 将 [opencode.json.example](opencode.json.example) 内容放入目标项目的 opencode.json，已有配置时合并 providers 和 model。按真实模型调整能力和上下文限制。远程部署时将 baseURL 换成控制台 HTTPS 地址加 /v1。确认启动 CLI 的终端已导出 PRISM_API_KEY，配置保留环境变量占位符。
 
 ```bash

@@ -1,0 +1,88 @@
+#shell {
+  width: min(94%, 960px);
+  margin: 5vh auto;
+}
+#shell [hidden] {
+  display: none;
+}
+#login {
+  max-width: 420px;
+  margin: 12vh auto;
+  padding: 32px;
+}
+#credentials,
+#task {
+  display: grid;
+  gap: 16px;
+  margin: 20px 0;
+}
+#credentials label,
+#task label {
+  min-width: 0;
+}
+.bar {
+  display: flex;
+  align-items: end;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 22px;
+}
+.bar label {
+  max-width: 440px;
+  margin-right: auto;
+}
+.bar button {
+  min-height: 46px;
+}
+textarea {
+  width: 100%;
+  border: 1px solid #d7e0df;
+  font: inherit;
+  color: #173b37;
+  resize: vertical;
+  padding: 14px;
+  border-radius: 10px;
+  display: block;
+  margin-top: 6px;
+  outline-color: var(--green);
+}
+#task button {
+  justify-self: end;
+}
+pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  padding: 18px;
+  background: #e8f6f2;
+  border-radius: 10px;
+  font: 15px/1.7 system-ui;
+}
+#error:not(:empty),
+#notice:not(:empty) {
+  background: #fff1de;
+  color: #8c4814;
+  padding: 12px;
+  border-radius: 8px;
+  margin-bottom: 16px;
+}
+footer {
+  justify-content: space-between;
+  color: #567370;
+}
+a {
+  color: #007965;
+}
+#account {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 600px) {
+  #shell {
+    margin: 16px auto;
+  }
+  .bar label {
+    flex-basis: 100%;
+  }
+  .logo small {
+    display: none;
+  }
+}

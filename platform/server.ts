@@ -1,5 +1,6 @@
 import { db, rows, run, month, endpoint, hash, secret, fail, log } from "./store"
 import { gateway } from "./gateway"
+import { deviceAction } from "./device"
 
 const origin = new URL(Bun.env.PLATFORM_ORIGIN || "http://127.0.0.1:8787")
 const secure = origin.protocol === "https:"
@@ -36,7 +37,7 @@ function reply(data: unknown, token?: string) {
   return Response.json(data, { headers })
 }
 type User = { email: string; root: number }
-async function consoleApi(req: Request, ip: string) {
+async function consoleApi(req: Request, ip: string, client = false) {
   if (
     req.method !== "POST" ||
     req.headers.get("origin") !== origin.origin ||
@@ -57,6 +58,7 @@ async function consoleApi(req: Request, ip: string) {
     return value
   }
   const action = field("action")
+  if (client && action !== "登录") return deviceAction(req, action, data)
   const sid = hash(new Bun.CookieMap(req.headers.get("cookie") || "").get(cookie) || "")
   if (action === "登录") {
     const email = field("email").toLowerCase()
@@ -73,8 +75,16 @@ async function consoleApi(req: Request, ip: string) {
       !(await Bun.password.verify(data.password, account.password))
     )
       fail(401, "邮箱或密码错误")
+    if (!rows("select 1 from users where email=? and password=?", email, account.password).length)
+      fail(401, "密码已修改")
     const token = secret()
-    run("insert into sessions values(?,?,?)", hash(token), email, Date.now() + 43200000)
+    const expires = Date.now() + 43200000
+    if (client) {
+      run("insert into sessions values(?,?,?)", "client:" + hash(token), email, expires)
+      log(0, email, action, "OpenCode 客户端")
+      return reply({ token, expires })
+    }
+    run("insert into sessions values(?,?,?)", hash(token), email, expires)
     log(0, email, action, "控制台")
     return reply({}, token)
   }
@@ -376,6 +386,8 @@ const server = Bun.serve({
   async fetch(req, server) {
     const path = new URL(req.url).pathname
     if (path.startsWith("/v1/")) return gateway(req, path)
+    if (path === "/api/experimental/client/action")
+      return consoleApi(req, server.requestIP(req)?.address || "local", true)
     if (path === "/api/experimental/console/action") return consoleApi(req, server.requestIP(req)?.address || "local")
     if (["/", "/app.js", "/style.css"].includes(path))
       return new Response(Bun.file(import.meta.dir + (path === "/" ? "/index.html" : path)), {

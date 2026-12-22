@@ -1,0 +1,123 @@
+import { homedir } from "node:os"
+import { join } from "node:path"
+import { mkdirSync, renameSync, writeFileSync, unlinkSync, readFileSync } from "node:fs"
+
+export type Account = { token: string; expires: number; space?: number; model?: string }
+type Space = { id: number; name: string; role: string }
+export type Summary = {
+  email: string
+  spaces: Space[]
+  active?: Space
+  models: { name: string; price: number }[]
+  model?: string
+  info?: {
+    plan: string | null
+    balance: number
+    expires: number
+    quota: number
+    used: number
+    budget: number
+    spent: number
+    personal: number
+    mine: number
+    tokens: number
+  }
+}
+const url = new URL(Bun.env.PRISM_URL || "http://127.0.0.1:8787")
+if (
+  url.href !== url.origin + "/" ||
+  !(
+    url.protocol === "https:" ||
+    (url.protocol === "http:" && ["127.0.0.1", "localhost", "[::1]"].includes(url.hostname))
+  )
+)
+  throw Error("PRISM_URL 必须为 HTTPS 站点或本机 HTTP 地址")
+export const origin = url.origin
+const dir = join(homedir(), ".prism")
+const file = join(dir, new Bun.CryptoHasher("sha256").update(origin).digest("hex") + ".json")
+
+export function saved(): Account | undefined {
+  if (!Bun.file(file).size) return
+  const account = JSON.parse(readFileSync(file, "utf8"))
+  if (account.expires > Date.now()) return account
+  unlinkSync(file)
+}
+function save(account: Account) {
+  mkdirSync(dir, { recursive: true, mode: 0o700 })
+  const tmp = file + "." + crypto.randomUUID()
+  writeFileSync(tmp, JSON.stringify(account), { mode: 0o600, flag: "wx" })
+  renameSync(tmp, file)
+}
+export class ClientError extends Error {
+  constructor(
+    message: string,
+    readonly status = 400,
+  ) {
+    super(message)
+  }
+}
+export async function request<T>(action: string, data: object, account?: Account): Promise<T> {
+  const res = await fetch(origin + "/api/experimental/client/action", {
+    method: "POST",
+    redirect: "error",
+    signal: AbortSignal.timeout(15000),
+    headers: {
+      origin,
+      "content-type": "application/json",
+      ...(account ? { authorization: "Bearer " + account.token } : {}),
+    },
+    body: JSON.stringify({ action, ...data }),
+  }).catch(() => {
+    throw new ClientError("无法连接 " + origin + "，请检查平台地址和网络")
+  })
+  const body = await res.json().catch(() => null)
+  if (res.status === 401 && account && saved()?.token === account.token) unlinkSync(file)
+  if (!res.ok || !body) throw new ClientError(body?.error?.message || "平台响应异常", res.status)
+  return body
+}
+export async function login(email: string, password: string) {
+  const old = saved()
+  const account = await request<Account>("登录", { email, password })
+  save(account)
+  if (old) await request("退出", {}, old).catch(() => {})
+  return summary(account)
+}
+export async function logout() {
+  const account = saved()
+  if (!account) return
+  await request("退出", {}, account).catch((err) => {
+    if (err.status !== 401) throw err
+  })
+  if (saved()?.token === account.token) unlinkSync(file)
+}
+export function current() {
+  const account = saved()
+  if (!account) throw new ClientError("请先登录客户端", 401)
+  return account
+}
+export async function summary(account = current(), space = account.space, model = account.model, select = false) {
+  const data = await request<Summary>("状态", { space }, account).catch((err) => {
+    if (!select && err.status === 403 && space === account.space) return request<Summary>("状态", {}, account)
+    throw err
+  })
+  if (select && model && !data.models.some((x) => x.name === model))
+    throw new ClientError("此工作区未授权该模型或订阅已过期")
+  const selected = data.models.find((x) => x.name === model) ?? data.models[0]
+  if (data.active?.id !== account.space || selected?.name !== account.model) {
+    if (saved()?.token !== account.token) throw new ClientError("登录已变更，请刷新", 401)
+    save({ ...account, space: data.active?.id, model: selected?.name })
+  }
+  return { ...data, model: selected?.name }
+}
+export function requireModel(data: Summary) {
+  const info = data.info
+  if (!info || !data.active) throw new ClientError("请联系管理员加入工作区")
+  if (info.expires <= Date.now()) throw new ClientError("订阅已过期或未开通")
+  const model = data.models.find((x) => x.name === data.model)
+  if (!model) throw new ClientError("当前工作区没有已授权模型")
+  if (info.used >= info.quota) throw new ClientError("套餐次数已用完")
+  if (info.balance < model.price) throw new ClientError("余额不足")
+  if (info.budget && info.spent + model.price > info.budget) throw new ClientError("工作区月预算不足")
+  if (info.personal && info.mine + model.price > info.personal) throw new ClientError("个人月预算不足")
+  return { space: data.active.id, model: model.name }
+}

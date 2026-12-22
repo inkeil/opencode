@@ -1,6 +1,20 @@
 import { db, rows, run, month, fail, finish, hash, endpoint } from "./store"
 
 function authorize(req: Request) {
+  const pass = req.headers.get("authorization")?.match(/^Bearer (pc_[a-f0-9]{64})$/i)?.[1]
+  if (pass) {
+    const device = rows<{ id: number; space: number; email: string; expires: number }>(
+      `select p.id,p.space,p.email,s.expires from client_passes p
+      join sessions u on u.hash=p.session and u.email=p.email
+      join members m on m.space=p.space and m.email=p.email
+      join spaces s on s.id=p.space where p.hash=? and u.expires>?`,
+      hash(pass),
+      Date.now(),
+    )[0]
+    if (!device) fail(401, "客户端已退出或会话过期")
+    if (device.expires <= Date.now()) fail(403, "订阅未开通或已过期")
+    return { ...device, prefix: "D" }
+  }
   const token = req.headers.get("authorization")?.match(/^Bearer (ap_[a-f0-9]{64})$/i)?.[1]
   const key =
     token &&
@@ -11,7 +25,7 @@ function authorize(req: Request) {
     )[0]
   if (!key) fail(401, "无效或已撤销的密钥")
   if (key.expires <= Date.now()) fail(403, "订阅未开通或已过期")
-  return key
+  return { ...key, prefix: "K" }
 }
 const available = `from grants g join models m on m.name=g.model join providers p on p.name=m.provider
 where g.space=? and m.enabled=1 and p.enabled=1`
@@ -27,7 +41,7 @@ function reserve(req: Request, name: string) {
   const upstream = endpoint(model.slot)
   const nonce = req.headers.get("idempotency-key") ?? crypto.randomUUID()
   if (!/^[\w.:-]{1,128}$/.test(nonce)) fail(400, "请求标识无效")
-  const ref = "K" + key.id + "-" + hash(nonce)
+  const ref = key.prefix + key.id + "-" + hash(nonce)
   if (rows("select id from ledger where space=? and ref=?", key.space, ref).length)
     fail(409, "请求已受理，请勿重复提交")
   const start = Date.now()

@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="zh-CN">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>棱镜 · OpenCode 工作区</title>
+  <link rel="stylesheet" href="/style.css" />
+  <link rel="stylesheet" href="/window.css" />
+  <body>
+    <div id="shell">
+      <header>
+        <div class="logo"><i>◈</i> 棱镜 <small>OPENCODE</small></div>
+        <span id="account"></span>
+      </header>
+      <p id="error" role="alert"></p>
+      <section id="login" hidden>
+        <h1>登录工作区</h1>
+        <p id="url"></p>
+        <form id="credentials" method="post">
+          <label>邮箱<input type="email" autocomplete="username" name="email" required /></label>
+          <label>密码<input type="password" autocomplete="current-password" name="password" required /></label>
+          <button>登录并获取模型</button>
+        </form>
+      </section>
+      <div id="home" hidden>
+        <div class="bar">
+          <label>工作区<select id="space"></select></label><button class="soft" id="refresh">刷新用量</button
+          ><button class="soft" id="logout">退出</button>
+        </div>
+        <p id="notice"></p>
+        <div id="details">
+          <div class="cards">
+            <section>
+              <small>可用余额 · 点</small><strong id="balance"></strong>
+              <p id="budget"></p>
+            </section>
+            <section>
+              <small id="plan"></small><strong id="quota"></strong>
+              <p id="expiry"></p>
+            </section>
+            <section>
+              <small>个人本月用量 · 点</small><strong id="mine"></strong>
+              <p id="tokens"></p>
+            </section>
+          </div>
+          <section>
+            <div class="bar">
+              <label>当前模型<select id="model"></select></label
+              ><button id="native" hidden>启动 OpenCode 桌面端 ↗</button>
+            </div>
+            <p id="directory"></p>
+            <form id="task" method="post">
+              <label
+                >新任务<textarea
+                  name="text"
+                  rows="4"
+                  placeholder="让 OpenCode 处理一项任务…"
+                  required
+                ></textarea></label
+              ><button>运行任务 →</button>
+            </form>
+            <p>每次运行新建一个 OpenCode 会话，可能产生多次模型调用。仅在可信目录中运行。</p>
+            <pre id="answer" hidden></pre>
+          </section>
+        </div>
+      </div>
+      <footer>
+        <span id="status" role="status"></span><a id="console" target="_blank" rel="noreferrer">管理控制台 ↗</a>
+      </footer>
+    </div>
+    <script src="/window.js"></script>
+  </body>
+</html>
