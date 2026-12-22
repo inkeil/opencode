@@ -1,0 +1,20 @@
+{
+  "model": "prism/demo",
+  "providers": {
+    "prism": {
+      "name": "Prism",
+      "package": "aisdk:@ai-sdk/openai-compatible",
+      "settings": {
+        "baseURL": "http://127.0.0.1:8787/v1",
+        "apiKey": "{env:PRISM_API_KEY}"
+      },
+      "models": {
+        "demo": {
+          "name": "Demo",
+          "capabilities": { "tools": true, "input": ["text"], "output": ["text"] },
+          "limit": { "context": 32000, "output": 4096 }
+        }
+      }
+    }
+  }
+}

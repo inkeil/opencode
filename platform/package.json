@@ -1,0 +1,9 @@
+{
+  "name": "agent-platform",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "bun server.ts",
+    "typecheck": "bun check --no-script"
+  }
+}

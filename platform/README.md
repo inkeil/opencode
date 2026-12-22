@@ -1,0 +1,114 @@
+# 棱镜 · 自托管 Agent 控制台
+
+独立进程，使用 Bun 1.4.4、TypeScript 和内置 SQLite。控制台和 OpenAI 兼容网关共用一个端口。运行时无需安装 npm 依赖，也无需编译父仓库。上游同步见 [UPSTREAM.md](UPSTREAM.md)。
+
+## 本地启动
+
+在仓库根目录执行以下 Bash 命令。例子假设已有本机兼容服务监听 9899，地址填到 v1 层。若只想先看控制台，可以暂不设置两项 UPSTREAM 环境变量。
+
+```bash
+cd platform
+bun --version
+export ADMIN_EMAIL=admin@example.org
+read -rsp '首次管理员密码（12 至 256 位） ' ADMIN_PASSWORD
+export ADMIN_PASSWORD
+export UPSTREAM_DEV_URL=http://127.0.0.1:9899/v1
+read -rsp '本地模型服务的 Bearer 密钥 ' UPSTREAM_DEV_KEY
+export UPSTREAM_DEV_KEY
+bun run start
+```
+
+打开 <http://127.0.0.1:8787>，使用上面的邮箱和密码登录。首次启动自动建表，默认数据库为当前目录的 platform.sqlite。管理员只在空库初始化一次，后续从启动环境移除 ADMIN_PASSWORD。重设环境变量不会改密码。个人设置可修改密码并注销全部控制台会话，API 密钥单独撤销。
+
+| 环境变量 | 说明 |
+| --- | --- |
+| PORT | 默认 8787，仅监听 127.0.0.1 |
+| PLATFORM_ORIGIN | 默认 http://127.0.0.1:8787，须与浏览器地址的协议、主机及端口一致，更改端口时一并设置 |
+| PLATFORM_DB | 建议使用持久卷中的绝对文件路径，父目录需提前创建并仅允许服务用户读写 |
+| UPSTREAM_DEV_URL、UPSTREAM_DEV_KEY | 同一代号成对配置。DEV 可替换为大写字母、数字和下划线组合，每个供应商独立一对。外部地址要求 HTTPS，禁用重定向。更改后重启 |
+
+## 从空库完成第一笔调用
+
+1. 进入「工作区与账号」创建工作区，左上角确认当前工作区。需要多人使用时创建普通账号，通过安全渠道交付初始密码并要求首次登录后改密。在「成员管理」输入已有邮箱、选择角色并保存。
+2. 在「供应商与模型」添加供应商，名称自定，代号填 DEV，启用。然后保存模型，别名填 demo，上游模型 ID 填实际服务支持的 ID，每次 3 点，启用。相同名称再次保存会更新配置，影响所有已授权工作区。
+3. 在「模型访问」给当前工作区授权 demo。新模型默认无授权。停用供应商、停用模型或取消授权都会阻止后续调用。
+4. 在「套餐与充值」保存套餐，例如 30 天 100 次。在当前工作区开通，输入已核实的收款流水号人工充值，例如 500 点。每个工作区内相同流水号只接受一次。系统不发起支付。
+5. 在「用量预算」按需设置工作区和成员月预算，例如 300 点和 60 点。0 表示该层不限。账户余额、订阅次数和两层预算同时生效。
+6. 在「API 密钥」生成个人密钥，立即安全保存。只返回一次，丢失时撤销后重新生成。另开终端验证。
+
+```bash
+read -rsp '工作区 API 密钥 ' PRISM_API_KEY
+export PRISM_API_KEY
+base=http://127.0.0.1:8787/v1
+curl -fsS "$base/models" -H "Authorization: Bearer $PRISM_API_KEY"
+curl -N "$base/chat/completions" \
+  -H "Authorization: Bearer $PRISM_API_KEY" \
+  -H 'Content-Type: application/json' \
+  -H "Idempotency-Key: $(bun -e 'console.log(crypto.randomUUID())')" \
+  -d '{"model":"demo","stream":true,"messages":[{"role":"user","content":"你好"}]}'
+```
+
+非流式将 stream 改为 false。支持单候选、工具定义、tool_choice、并行工具调用及增量 tool_calls，工具执行由客户端负责。上游需要支持 store=false，返回 usage.total_tokens，流式还需支持 stream_options.include_usage、finish_reason 和 [DONE]。缺失用量或不完整的流按失败处理。401 检查密钥，403 检查订阅和授权，409 检查幂等标识，429 检查余额、次数和预算，502 检查上游配置及协议。
+
+## OpenCode v2
+
+将 [opencode.json.example](opencode.json.example) 内容放入目标项目的 opencode.json，已有配置时合并 providers 和 model。按真实模型调整能力和上下文限制。远程部署时将 baseURL 换成控制台 HTTPS 地址加 /v1。确认启动 CLI 的终端已导出 PRISM_API_KEY，配置保留环境变量占位符。
+
+```bash
+opencode run --standalone -m prism/demo '回复 OK'
+```
+
+在本仓库已安装开发依赖时，也可以从仓库根目录使用源码 CLI。
+
+```bash
+config_dir=$(mktemp -d)
+cp platform/opencode.json.example "$config_dir/opencode.json"
+export OPENCODE_CONFIG="$config_dir/opencode.json"
+cd packages/cli
+bun run src/index.ts run --standalone -m prism/demo '回复 OK'
+```
+
+一次 Agent 任务可能产生多次模型请求，每次单独计费。网关不会保存对话。客户端和上游服务的数据保留策略需另行核实。
+
+## 权限和账务规则
+
+| 角色 | 范围 |
+| --- | --- |
+| 平台管理员 | 全局账号、工作区、供应商、模型授权、套餐、充值、工作区和成员预算、全局与当前区审计 |
+| 工作区管理员 | 当前区的成员和角色、普通成员预算、全区密钥撤销、流水和审计 |
+| 成员 | 已加入工作区的订阅、余额、总预算和授权模型，自己的密钥、个人预算与调用流水 |
+
+密码由 Bun.password 哈希，12 小时会话使用 HttpOnly、SameSite=Strict Cookie，HTTPS 下启用 Secure。管理写入要求同源 JSON 请求。密钥绑定账号和工作区，数据库留前缀和摘要。移除成员会永久撤销该区个人密钥。撤销和权限变更在新请求准入时生效。
+
+- 费用按模型固定整数点数计算，token 总量作为用量记录。SQLite 立即事务串行检查权限、订阅、两层预算、余额及次数，扣减可用余额并预占一次。网络请求在事务外执行。每笔只有预占状态可以进入结算或释放，失败释放会返还点数与次数。
+- 月预算按请求开始时间归入 UTC 自然月，每月 1 日 00:00 自动切换统计窗口，统计已结算及预占。历史流水保留。移除再添加同一邮箱不会清空当月消费。套餐按开通时刻起每个有效日 24 小时，到期停止准入。重新开通立即替换并重置次数，保留余额与月用量，有预占时禁止替换。
+- 客户端应为每次逻辑请求生成唯一 Idempotency-Key，网络重试复用同一个值。范围为单个 API 密钥，重复请求返回 409，包括已释放的记录。不会回放对话。未提供标识时每个 HTTP 请求独立计费，无法自动识别客户端重发。账单展开流水号可见密钥编号与标识摘要，平台管理员还能查看路由快照。
+- 请求超时 180 秒。上游失败、结算前客户端中断或流不完整时释放预占。启动时及每分钟回收超过 4 分钟的遗留预占。以收到有效完整上游结果为结算点，结算后下游掉线不退款。部分流已送达但最终失败时平台承担上游成本。
+- 审计支持按操作者、动作和对象搜索。控制台不返回供应商密钥，网关不透传上游错误正文或响应头。账本与审计存于同一数据库，未提供独立防篡改存档。
+
+## 自托管部署
+
+推荐单机单实例、本地持久盘、非特权用户和服务管理器。将工作目录设为 platform，启动命令使用 Bun 的绝对路径加 server.ts，密钥由服务管理器注入。设置 PLATFORM_ORIGIN 为外部 HTTPS 源，例如 https://agent.example.org，在同一主机用反向代理终止 TLS。Nginx 的 HTTPS server 块内可使用以下配置。
+
+```nginx
+location / {
+    proxy_pass http://127.0.0.1:8787;
+    proxy_http_version 1.1;
+    proxy_set_header Host $host;
+    proxy_set_header Connection "";
+    proxy_buffering off;
+    proxy_read_timeout 210s;
+    client_max_body_size 8m;
+}
+```
+
+仅允许可信网络或 VPN 访问，在入口限制登录频率和并发。应用按邮箱和直连地址每分钟各限制 20 次登录尝试，反代后的用户共享直连地址。禁用请求体、Authorization 和 Cookie 日志。不要将数据库或环境文件作为静态文件发布。定期使用 SQLite 在线备份或停服后备份数据库及 WAL，升级前验证恢复。未实现多机调度、自动续费、真实支付、密码找回或上游成本对账。
+
+## 历史参考与取舍
+
+参考本仓库 MIT 历史提交 [5caf1f9f](https://github.com/inkeil/opencode/tree/5caf1f9f6f5f30e13fc50a788ad953d97ae3748f/packages/console/core/src) 的业务规则，在 platform 内独立实现。
+
+- user.ts 和 key.ts 提供成员角色、月限额、个人归属和管理员撤销的参考，新增密钥仅展示一次。
+- model.ts 的工作区禁用机制改为默认拒绝、逐区显式授权。
+- billing.ts 的充值、用量记录和月预算改用 SQLite 点数流水，区分预占、释放和结算。
+- subscription.ts 包含滚动、周和按订阅日计算的月窗口。本版采用固定套餐有效期与独立 UTC 自然月预算，方便人工对账。未移植旧凭据、Stripe、云资源或旧数据库。
