@@ -11,6 +11,7 @@ create table if not exists users(email text primary key, password text, root int
 create table if not exists sessions(hash text primary key,email text references users,expires integer);
 create table if not exists spaces(id integer primary key,name text unique,budget integer default 0,balance integer default 0 check(balance between 0 and 9000000000000),plan text,expires integer default 0,quota integer default 0,used integer default 0 check(used between 0 and quota));
 create table if not exists members(space integer references spaces,email text references users,role text,budget integer default 0,primary key(space,email));
+create table if not exists removed_budgets(space integer references spaces,email text references users,budget integer not null,primary key(space,email));
 create table if not exists keys(id integer primary key,space integer references spaces,email text references users,name text,prefix text,hash text unique,revoked integer default 0);
 create table if not exists providers(name text primary key,slot text,enabled integer);
 create table if not exists models(name text primary key,provider text references providers,remote text,price integer,enabled integer);
@@ -28,8 +29,8 @@ export function rows<T = Record<string, Param>>(sql: string, ...args: Param[]) {
 export function run(sql: string, ...args: Param[]) {
   return db.query(sql).run(...args)
 }
-export function fail(status: number, message: string): never {
-  throw new Response(JSON.stringify({ error: { message, type: "platform_error" } }), {
+export function fail(status: number, message: string, code?: string): never {
+  throw new Response(JSON.stringify({ error: { message, type: "platform_error", code } }), {
     status,
     headers: { "content-type": "application/json", "cache-control": "no-store" },
   })

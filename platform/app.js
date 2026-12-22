@@ -25,7 +25,7 @@ const tag = (s, ok = true) => `<span class="${ok ? "good" : "off"}">${esc(s)}</s
 const input = (k, title, type = "text", hint = "") =>
   `<label>${title}<input name="${k}" type="${type}" placeholder="${hint}" ${type === "number" ? 'min="1"' : ""} required></label>`
 const select = (k, title, items) =>
-  `<label>${title}<select name="${k}" required>${items.map((x) => `<option>${esc(x)}</option>`).join("") || '<option value="">暂无选项</option>'}</select></label>`
+  `<label>${title}<select name="${k}" required>${items.map((x) => `<option value="${esc(x)}">${esc(x)}</option>`).join("") || '<option value="">暂无选项</option>'}</select></label>`
 const form = (action, ...fields) => `<form data-action="${action}">${fields.join("")}<button>${action}</button></form>`
 const act = (action, k = "", v = "") =>
   `<button class="soft" data-action="${action}" data-field="${k}" data-value="${esc(v)}">${action}</button>`
@@ -41,12 +41,17 @@ const table = (titles, rows, empty = "暂无记录") =>
     : `<div class="empty">◇　${empty}</div>`
 const email = input("email", "邮箱", "email")
 const password = input("password", "密码", "password", "至少 12 位")
-function login() {
+function clearView() {
+  $("dialog").close()
+  app.replaceChildren()
   space = ""
   state = null
   tab = "概览"
   page = 1
   filter = ""
+}
+function login() {
+  clearView()
   app.innerHTML = `<div class="login">${logo}<h1>登录控制台</h1><p>使用管理员分配的账号访问工作区</p>${form("登录", email, password)}</div>`
 }
 async function call(action, params = {}) {
@@ -60,6 +65,13 @@ async function call(action, params = {}) {
     login()
     return
   }
+  if (res.status === 403 && space && action !== "登录") {
+    clearView()
+    toast("访问权限已变化，正在刷新可用工作区")
+    if (action === "读取") return call("读取")
+    await refresh()
+    return
+  }
   if (!res.ok) throw Error(result.error.message)
   return result
 }
@@ -69,6 +81,9 @@ async function refresh() {
     app.inert = false
   })
   if (!data) return
+  if (state && (state.user.email !== data.user.email || state.manager !== data.manager)) {
+    clearView()
+  }
   state = data
   space = data.active?.id || ""
   render(data)
@@ -233,8 +248,8 @@ function content(s) {
     return (
       box(
         "分配角色",
-        form("设置成员", email, select("role", "工作区角色", ["成员", "管理员"])),
-        "填写已有账号。再次提交可更改角色，移除成员将撤销其本区密钥。",
+        form("设置成员", email, select("role", "工作区角色", s.user.root ? ["成员", "管理员"] : ["成员"])),
+        "填写已有账号。仅平台管理员可任免管理员。移除会永久撤销本区密钥，重新加入保留月预算与当月用量。",
       ) +
       box(
         "成员",
@@ -243,7 +258,13 @@ function content(s) {
           s.members.map((x) => [
             esc(x.email),
             x.role,
-            x.email === s.user.email ? "当前账号" : x.root ? "平台管理员" : act("移除成员", "email", x.email),
+            x.email === s.user.email
+              ? "当前账号"
+              : x.root
+                ? "平台管理员"
+                : !s.user.root && x.role === "管理员"
+                  ? "仅平台管理员可移除"
+                  : act("移除成员", "email", x.email),
           ]),
         ),
       )

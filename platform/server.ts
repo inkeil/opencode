@@ -5,16 +5,18 @@ const origin = new URL(Bun.env.PLATFORM_ORIGIN || "http://127.0.0.1:8787")
 const secure = origin.protocol === "https:"
 if (!secure && !["localhost", "127.0.0.1"].includes(origin.hostname)) throw Error("外部访问需要 HTTPS")
 const cookie = secure ? "__Host-agent" : "agent"
+const validEmail = (email: string) =>
+  email.length <= 100 && /^[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*$/.test(email)
 const admin = Bun.env.ADMIN_EMAIL?.trim().toLowerCase()
 if (!rows("select email from users where root=1").length) {
   if (
     !admin ||
-    admin.length > 100 ||
+    !validEmail(admin) ||
     !Bun.env.ADMIN_PASSWORD ||
     Bun.env.ADMIN_PASSWORD.length < 12 ||
     Bun.env.ADMIN_PASSWORD.length > 256
   )
-    throw Error("首次运行请设置 ADMIN_EMAIL 和至少 12 位 ADMIN_PASSWORD")
+    throw Error("首次运行请设置有效的 ADMIN_EMAIL 和 12 至 256 位 ADMIN_PASSWORD")
   run("insert into users values(?,?,1)", admin, await Bun.password.hash(Bun.env.ADMIN_PASSWORD))
 }
 const attempts = new Map<string, number>()
@@ -188,7 +190,7 @@ async function consoleApi(req: Request, ip: string) {
       if (action === "创建账号") {
         root()
         const account = field("email").toLowerCase()
-        if (!/^[^\s@]+@[^\s@]+$/.test(account)) fail(400, "邮箱格式错误")
+        if (!validEmail(account)) fail(400, "邮箱格式错误")
         run("insert into users(email,password) values(?,?)", account, digest)
         return done(account, {}, 0)
       }
@@ -284,19 +286,33 @@ async function consoleApi(req: Request, ip: string) {
         const target = field("email").toLowerCase()
         if (!rows("select email from users where email=? and root=0", target).length || target === email)
           fail(400, "仅可管理其他普通账号，请确认账号已创建")
+        const member = rows<{ role: string; budget: number }>(
+          "select role,budget from members where space=? and email=?",
+          space,
+          target,
+        )[0]
+        if (!user.root && (member?.role === "管理员" || data.role === "管理员"))
+          fail(403, "仅平台管理员可以任免工作区管理员")
         if (action === "移除成员") {
-          if (!run("delete from members where space=? and email=?", space, target).changes) fail(404, "成员不存在")
+          if (!member) fail(404, "成员不存在")
+          run("insert or replace into removed_budgets values(?,?,?)", space, target, member.budget)
+          run("delete from members where space=? and email=?", space, target)
           run("update keys set revoked=1 where space=? and email=?", space, target)
           return done(target)
         }
-        const role = data.role === "管理员" ? "管理员" : "成员"
+        if (data.role !== "管理员" && data.role !== "成员") fail(400, "无效的工作区角色")
         run(
-          "insert into members(space,email,role) values(?,?,?) on conflict(space,email) do update set role=excluded.role",
+          `insert into members(space,email,role,budget)
+           values(?,?,?,coalesce((select budget from removed_budgets where space=? and email=?),0))
+           on conflict(space,email) do update set role=excluded.role`,
           space,
           target,
-          role,
+          data.role,
+          space,
+          target,
         )
-        return done(target + " " + role)
+        run("delete from removed_budgets where space=? and email=?", space, target)
+        return done(target + " " + data.role)
       }
       root()
       if (action === "授权" || action === "取消授权") {
@@ -334,7 +350,16 @@ async function consoleApi(req: Request, ip: string) {
           amount,
           Date.now(),
         )
-        run("update spaces set balance=balance+? where id=?", amount, space)
+        // Keep room to refund every outstanding reservation, including after a restart.
+        const credited = run(
+          `update spaces set balance=balance+? where id=? and balance+? <= 9000000000000 +
+           (select coalesce(sum(amount),0) from ledger where space=? and state='预占')`,
+          amount,
+          space,
+          amount,
+          space,
+        )
+        if (!credited.changes) fail(409, "充值后余额与预占点数之和超出上限")
         return done(ref + " +" + amount)
       }
       fail(404, "操作不存在")

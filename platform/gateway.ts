@@ -41,8 +41,8 @@ function reserve(req: Request, name: string) {
     key.space,
     key.email,
   )[0]
-  if (limits.workspace && limits.total + model.price > limits.workspace) fail(429, "工作区月预算不足")
-  if (limits.personal && limits.spent + model.price > limits.personal) fail(429, "成员月预算不足")
+  if (limits.workspace && limits.total + model.price > limits.workspace) fail(429, "工作区月预算不足", "insufficient_quota")
+  if (limits.personal && limits.spent + model.price > limits.personal) fail(429, "成员月预算不足", "insufficient_quota")
   if (
     !run(
       "update spaces set used=used+1,balance=balance-? where id=? and used<quota and balance>=?",
@@ -51,7 +51,7 @@ function reserve(req: Request, name: string) {
       model.price,
     ).changes
   )
-    fail(429, "余额或套餐次数不足")
+    fail(429, "余额或套餐次数不足", "insufficient_quota")
   const charge = run(
     "insert into ledger(space,email,ref,route,model,amount,state,time) values(?,?,?,?,?,?,'预占',?)",
     key.space,
@@ -127,10 +127,13 @@ export async function gateway(req: Request, path: string) {
         store: false,
       }),
     })
-    if (!response.ok || !response.body) throw Error()
+    if (!response.ok || !response.body) {
+      if ([400, 413, 422].includes(response.status)) fail(response.status, "请检查请求参数与上下文长度")
+      throw Error()
+    }
     if (!input.stream) {
       const result = await response.json()
-      if (!result?.choices?.[0]?.message || result.error) throw Error()
+      if (!result?.choices?.[0]?.message || result.error || !finished(result.choices)) throw Error()
       const out = Response.json(completion(result, input.model), { headers: { "cache-control": "no-store" } })
       signal.throwIfAborted()
       finish(hold.id, usage(result.usage))
@@ -169,7 +172,7 @@ export async function gateway(req: Request, path: string) {
                 }
                 const chunk = JSON.parse(data)
                 if (chunk.error || !Array.isArray(chunk.choices)) throw Error()
-                if (chunk.choices[0]?.finish_reason) complete = true
+                if (finished(chunk.choices)) complete = true
                 if (chunk.usage) tokens = usage(chunk.usage)
                 send(JSON.stringify(completion(chunk, input.model)))
               }
@@ -183,11 +186,32 @@ export async function gateway(req: Request, path: string) {
       }),
       { headers: { "Content-Type": "text/event-stream", "Cache-Control": "no-store", "X-Accel-Buffering": "no" } },
     )
-  } catch {
+  } catch (err) {
     cancel()
+    if (err instanceof Response) throw err
     fail(502, "供应商请求失败、超时或缺少用量")
   }
 }
+// Keep successful termination reasons aligned with packages/ai/src/protocols/openai-chat.ts.
+const endings = new Set([
+  "stop",
+  "end",
+  "length",
+  "model_context_window_exceeded",
+  "content_filter",
+  "sensitive",
+  "function_call",
+  "tool_calls",
+])
+
+function finished(choices: { error?: unknown; finish_reason?: string | null }[]) {
+  if (!Array.isArray(choices) || choices.length > 1 || choices[0]?.error) throw Error()
+  const reason = choices[0]?.finish_reason
+  if (reason == null) return false
+  if (!endings.has(reason)) throw Error()
+  return true
+}
+
 function usage(value: { total_tokens: number }) {
   if (!Number.isSafeInteger(value?.total_tokens) || value.total_tokens < 0) throw Error()
   return value.total_tokens
