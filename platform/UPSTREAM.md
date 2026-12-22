@@ -1,0 +1,36 @@
+# 同步 OpenCode 上游
+
+`inkeil/opencode` 的 `dev` 只镜像 `anomalyco/opencode:dev`。产品开发在 `agent-platform`，独立扩展放在 `platform/`，产品改动不要合回镜像分支。
+
+## 本地同步
+
+使用 Git 2.38 或更新版本，在 Linux Bash 或 Windows Git Bash 中从仓库根目录执行。需要完整历史、干净的工作区和已有的远程 `agent-platform` 分支。
+
+```bash
+git switch agent-platform
+bash platform/sync-upstream.sh
+```
+
+默认只下载缺少的 Git 对象、核对分支关系并预演合并。确认来源提交和本地待发布数量后，选择以下操作。
+
+- 先合并到本地，便于检查和测试，执行 `bash platform/sync-upstream.sh --apply`。
+- 一次合并并发布，执行 `bash platform/sync-upstream.sh --apply --push`。它会重新检查最新上游，按需将镜像和工作分支原子推送到 `origin`，包括该分支本地尚未发布的提交。不会切换或更新本地 `dev`。
+
+`origin` 必须指向 `inkeil/opencode`。若已有 `upstream`，它必须指向 `anomalyco/opencode`。未配置时直接使用上游公开 HTTPS 地址。脚本接受标准 GitHub HTTPS 和 SSH 仓库地址。
+
+## Codex Cloud 只能读取自己的 fork 时
+
+先在 GitHub 的 `inkeil/opencode` 仓库切换到 `dev`，用 **Sync fork → Update branch** 快进同步。若提示分叉或丢弃提交，停止操作并检查差异。
+
+```bash
+bash platform/sync-upstream.sh --from-origin
+bash platform/sync-upstream.sh --from-origin --apply
+```
+
+此模式直接信任 `origin/dev`，无法核实它与上游是否一致。若环境允许推送，可在第二条命令末尾加 `--push`，仅更新 `agent-platform`。云端若处于临时分支、浅克隆或无法访问标准 GitHub 远端，请在完整的本地克隆中运行。
+
+## 同步被阻止时
+
+- 工作分支落后或分叉时，先执行 `git fetch origin`，再用 `git log --oneline --left-right HEAD...origin/agent-platform` 核对差异。仅落后时可用 `git merge --ff-only origin/agent-platform`。
+- 上游改动触及 `platform/` 或预检出现冲突时，工作树保持不变。核对输出的来源 SHA 后，如决定手动合并，执行 `git merge --no-ff <来源SHA>`。解决冲突、检查差异并提交，或在合并中用 `git merge --abort` 退出。
+- 镜像分叉、推送被拒或不支持原子推送时，检查远程历史和分支保护规则。推送失败会保留本地合并结果。不要强推。
