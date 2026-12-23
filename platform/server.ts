@@ -377,7 +377,7 @@ async function consoleApi(req: Request, ip: string, client = false) {
     .immediate()
 }
 
-const server = Bun.serve({
+export const server = Bun.serve({
   hostname: "127.0.0.1",
   port: Number(Bun.env.PORT || 8787),
   development: false,
@@ -408,4 +408,5 @@ const server = Bun.serve({
     )
   },
 })
+if (Bun.env.PORT === "0" && origin.origin === "http://127.0.0.1:0") origin.port = String(server.port)
 console.log("Agent Console", server.url.href)

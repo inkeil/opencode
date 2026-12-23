@@ -17,18 +17,25 @@ function cli() {
     join(dir, "src/index.ts"),
   ]
 }
-export async function connect(account: Account, data: Summary) {
+export async function connect(account: Account, data: Summary, desktop?: { home: string; demo: boolean }) {
   const active = requireModel(data)
   const cmd = cli()
   const profile = new Bun.CryptoHasher("sha256")
-    .update(JSON.stringify([origin, data.email, active.space]))
+    .update(JSON.stringify([desktop?.demo ? "demo" : origin, data.email, active.space]))
     .digest("hex")
-  const root = join(homedir(), ".prism", "profiles", profile)
+  const root = join(desktop?.home ?? join(homedir(), ".prism"), "profiles", profile)
   mkdirSync(root, { recursive: true, mode: 0o700 })
   const base: Record<string, string | undefined> = {
     ...process.env,
     OPENCODE_DB: join(root, "opencode.db"),
     RUNE_DIRS_ROOT: join(root, "desktop"),
+  }
+  if (desktop) {
+    for (const key of ["CONFIG", "DATA", "STATE", "CACHE"]) base["XDG_" + key + "_HOME"] = join(root, key.toLowerCase())
+    for (const key of ["OPENCODE_CONFIG", "OPENCODE_CONFIG_DIR", "OPENCODE_CONFIG_CONTENT", "OPENCODE_SERVER_URL"])
+      delete base[key]
+    base.OPENCODE_DISABLE_AUTOUPDATE = "1"
+    base.OPENCODE_DISABLE_MODELS_FETCH = "1"
   }
   // Never pass credentials from a colocated platform installation to the agent.
   for (const name of Object.keys(base)) {
@@ -98,6 +105,7 @@ export async function connect(account: Account, data: Summary) {
     try {
       return Bun.spawn([...cmd, "serve", "--stdio", "--port", "0"], {
         env: { ...base, OPENCODE_PASSWORD: password, OPENCODE_CONFIG_CONTENT: JSON.stringify(config) },
+        windowsHide: true,
         stdin: "pipe",
         stdout: "pipe",
         stderr: "inherit",
@@ -111,7 +119,7 @@ export async function connect(account: Account, data: Summary) {
     }
   }
   const close = async () => {
-    child.stdin.end()
+    if (child.exitCode === null) child.stdin.end()
     await disconnect()
   }
   try {

@@ -52,7 +52,7 @@ curl -N "$base/chat/completions" \
 
 ## OpenCode v2
 
-推荐使用[棱镜客户端](client/README.md)。在 platform 目录运行 `bun run desktop` 打开登录窗口，或运行 `bun run client login me@example.org` 登录 CLI。客户端自动同步工作区、模型、余额和套餐用量，使用客户端时可以跳过上面的个人密钥创建步骤。
+推荐使用[棱镜客户端](client/README.md)。Windows x64 安装版从桌面打开 OpenCode Prism，直接登录或选择「一键体验」，详见[打包与更新说明](client/native/windows/WINDOWS.md)。从源码启动时，在 platform 目录运行 `bun run desktop` 打开登录窗口，或运行 `bun run client login me@example.org` 登录 CLI。客户端自动同步工作区、模型、余额和套餐用量，使用客户端时可以跳过上面的个人密钥创建步骤。
 
 ### 手动配置已有 API Key
 

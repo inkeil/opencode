@@ -8,5 +8,5 @@
     "noEmit": true,
     "skipLibCheck": true
   },
-  "include": ["*.ts", "client/*.ts"]
+  "include": ["*.ts", "client/**/*.ts"]
 }

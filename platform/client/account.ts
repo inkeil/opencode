@@ -23,26 +23,50 @@ export type Summary = {
     tokens: number
   }
 }
-const url = new URL(Bun.env.PRISM_URL || "http://127.0.0.1:8787")
-if (
-  url.href !== url.origin + "/" ||
-  !(
-    url.protocol === "https:" ||
-    (url.protocol === "http:" && ["127.0.0.1", "localhost", "[::1]"].includes(url.hostname))
+function address(input: string) {
+  const url = URL.parse(input)
+  if (
+    !url ||
+    url.href !== url.origin + "/" ||
+    !(url.protocol === "https:" ||
+      (url.protocol === "http:" && ["127.0.0.1", "localhost", "[::1]"].includes(url.hostname)))
   )
-)
-  throw Error("PRISM_URL 必须为 HTTPS 站点或本机 HTTP 地址")
-export const origin = url.origin
+    throw Error("请使用 HTTPS 站点或本机 HTTP 地址，不含 /v1")
+  return url.origin
+}
+export let origin = address(Bun.env.PRISM_URL || "http://127.0.0.1:8787")
 const dir = join(homedir(), ".prism")
 const file = join(dir, new Bun.CryptoHasher("sha256").update(origin).digest("hex") + ".json")
 
+// Native login is private to the current desktop process, even on a shared CLI profile.
+let native = false
+let memory: Account | undefined
+export function nativeSession(input: string) {
+  try {
+    origin = address(input)
+  } catch {
+    throw new ClientError("请填写 HTTPS 服务地址或本机 HTTP 地址，不含 /v1")
+  }
+  native = true
+  memory = undefined
+}
+function forget() {
+  if (native) memory = undefined
+  else unlinkSync(file)
+}
+
 export function saved(): Account | undefined {
+  if (native) return memory && memory.expires > Date.now() ? memory : undefined
   if (!Bun.file(file).size) return
   const account = JSON.parse(readFileSync(file, "utf8"))
   if (account.expires > Date.now()) return account
-  unlinkSync(file)
+  forget()
 }
 function save(account: Account) {
+  if (native) {
+    memory = account
+    return
+  }
   mkdirSync(dir, { recursive: true, mode: 0o700 })
   const tmp = file + "." + crypto.randomUUID()
   writeFileSync(tmp, JSON.stringify(account), { mode: 0o600, flag: "wx" })
@@ -71,7 +95,7 @@ export async function request<T>(action: string, data: object, account?: Account
     throw new ClientError("无法连接 " + origin + "，请检查平台地址和网络")
   })
   const body = await res.json().catch(() => null)
-  if (res.status === 401 && account && saved()?.token === account.token) unlinkSync(file)
+  if (res.status === 401 && account && saved()?.token === account.token) forget()
   if (!res.ok || !body) throw new ClientError(body?.error?.message || "平台响应异常", res.status)
   return body
 }
@@ -88,7 +112,7 @@ export async function logout() {
   await request("退出", {}, account).catch((err) => {
     if (err.status !== 401) throw err
   })
-  if (saved()?.token === account.token) unlinkSync(file)
+  if (saved()?.token === account.token) forget()
 }
 export function current() {
   const account = saved()

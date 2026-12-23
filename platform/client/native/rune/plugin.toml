@@ -1,0 +1,7 @@
+id = "prism"
+name = "棱镜工作区"
+version = "1.0.0"
+contract = "1.22"
+description = "切换工作区和模型，查看余额及套餐用量，退出登录"
+entry = "init.js"
+capabilities = ["network"]
