@@ -24,11 +24,12 @@ $files = [ordered]@{
     'runtime/portable.ts' = Join-Path $PSScriptRoot 'portable.ts'
     'LICENSE' = Join-Path $platform '..\LICENSE'
 }
-foreach ($name in 'Start.cmd','Backup.cmd','portable.ps1','README.md') {
+foreach ($name in 'Start.cmd','Backup.cmd','Use-PostgreSQL.cmd','Use-SQLite.cmd','portable.ps1','README.md') {
     $files[$name] = Join-Path $PSScriptRoot $name
 }
 foreach ($name in @(
     'server.ts','store.ts','gateway.ts','device.ts','provider.ts','catalog.ts','directory.ts','billing.ts',
+    'database.ts','migrate.ts','schema.ts',
     'style.css','catalog.css','directory.css','billing.css',
     'app.js','catalog.js','directory.js','billing.js','index.html'
 )) {

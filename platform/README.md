@@ -1,12 +1,28 @@
 # 棱镜 · 自托管 Agent 控制台
 
-独立进程，使用 Bun 1.4.4、TypeScript 和内置 SQLite。控制台和 OpenAI 兼容网关共用一个端口。运行时无需安装 npm 依赖，也无需编译父仓库。上游同步见 [UPSTREAM.md](UPSTREAM.md)。
+独立进程，使用 Bun 1.4.4 和 TypeScript，支持 SQLite 与 PostgreSQL。控制台和 OpenAI 兼容网关共用一个端口。运行时无需安装 npm 依赖，也无需编译父仓库。上游同步见 [UPSTREAM.md](UPSTREAM.md)。
 
 ## Windows 便携版
 
 Windows x64 可使用[便携版服务端](portable/windows/README.md)。解压到个人可写的 NTFS 目录后双击 `Start.cmd`，默认使用 <http://127.0.0.1:8788>。首次启动在窗口内显示管理员账号和随机密码。运行时已随包提供，无需 Docker。便携版仅供本机使用，关闭服务窗口会停止服务。
 
 迁移前等待调用完成，停止服务，双击 `Backup.cmd`。将新程序解压到空目录，把备份复制为程序旁的 `data` 文件夹，其中须包含 `platform.sqlite` 和同一快照的 `platform.sqlite.key`。不要把含数据和密钥的目录作为安装包分发。
+
+## 数据库切换与迁移
+
+管理员在「个人设置」查看当前数据库。SQLite 默认启用。可选以下任一部署方式。
+
+| 部署方式 | 迁入 PostgreSQL | 迁回 SQLite |
+| --- | --- | --- |
+| [Docker Compose](deploy/README.md) | 在 deploy 目录运行 `prism.cmd postgres` 或 `./prism.sh postgres`，自动准备 PostgreSQL | `prism.cmd sqlite` 或 `./prism.sh sqlite` |
+| [Windows 便携版](portable/windows/README.md) | 停服，双击 `Use-PostgreSQL.cmd`，首次输入已有数据库连接串 | 停服，双击 `Use-SQLite.cmd` |
+| Bun 源码 | `bun --no-env-file migrate.ts postgres` | `bun --no-env-file migrate.ts sqlite` |
+
+源码方式请先进入 platform 目录。复用原安装的绝对路径 PLATFORM_DB、供应商主密钥和相应环境。设置 PLATFORM_POSTGRES_URL_FILE 指向仅服务账号可读、内容为 PostgreSQL URL 的 UTF-8 文件。请使用专用数据库及有建 schema 权限的账号，远程连接请配置 TLS。已有平台先运行升级后的服务完成表结构更新，然后等待请求结算并停止所有实例。使用 `bun --no-env-file migrate.ts status` 确认当前引擎，执行迁移成功后重启。任一方式均应先备份，单个安装同一时刻只运行一个写入服务。
+
+切换总是从**当前库**复制数据，含账号、授权、会话、套餐、流水、审计与加密凭据。迁移按表核对字段、行数和内容摘要，检查外键、主密钥及编号，再替换 `PLATFORM_DB.engine`。有预占、主密钥不匹配或连接失败时不会切换。重复选择当前库不会复制。新 PostgreSQL 数据写入独立的 `prism_<随机值>` schema，原 schema 保留。回迁 SQLite 时原本机文件以 `.before-...` 保存。旧副本不会同步后续写入，请勿手动改引擎文件或直接切回历史文件。确认备份和保留范围后再管理旧副本。
+
+停服后可用 `bun --no-env-file migrate.ts backup /安全目录/platform.sqlite` 将当前业务数据导出为新的 SQLite 文件，省略登录会话和客户端临时凭证。此命令只生成数据库，另需保管配套主密钥。恢复到空目录后默认使用 SQLite，再按需迁入 PostgreSQL。直接搬迁原安装时还须保留 `.engine`、`.engine.required`、连接配置与数据库服务本身。把原 PostgreSQL 地址带到另一台机器不会复制远端数据库。
 
 ## 本地启动
 
@@ -28,6 +44,8 @@ bun run start
 | PORT | 默认 8787，仅监听 127.0.0.1 |
 | PLATFORM_ORIGIN | 默认 http://127.0.0.1:8787，须与浏览器地址的协议、主机及端口一致，更改端口时一并设置 |
 | PLATFORM_DB | 建议使用持久卷中的绝对文件路径，父目录需提前创建并仅允许服务用户读写 |
+| PLATFORM_DATABASE | 可选，空安装可指定 postgres 或 sqlite。首次成功连接后持久化选择。用切换脚本前移除此固定值，避免与切换选择冲突 |
+| PLATFORM_POSTGRES_URL_FILE | PostgreSQL 连接串文件，优先于直接配置的 PLATFORM_POSTGRES_URL。格式为 `postgresql://user:password@host:5432/database`，不要提交真实值 |
 | PLATFORM_MASTER_KEY_FILE | 推荐使用独立、只读、持久化的密钥文件，包含 32 个随机字节编码成的 64 位十六进制文本。也可通过 PLATFORM_MASTER_KEY 注入同格式的值，后者优先 |
 | UPSTREAM_DEV_URL、UPSTREAM_DEV_KEY | 兼容原有的服务端配置。代号 DEV 可替换为大写字母、数字和下划线组合。仅修改环境变量的方式需要重启 |
 

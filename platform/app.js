@@ -187,7 +187,11 @@ function content(s) {
   if (billingTabs.includes(tab)) return billingPage(s)
   if (tab === "个人设置")
     return (
-      box("账号安全", `<p>${esc(s.user.email)} · ${root ? "平台管理员" : "普通账号"}</p>` + act("修改密码")) +
+      box(
+        "账号安全",
+        `<p>${esc(s.user.email)} · ${root ? "平台管理员" : "普通账号"}</p>${root ? `<p>当前数据库 · ${s.database === "postgres" ? "PostgreSQL" : "SQLite"}</p>` : ""}` +
+          act("修改密码"),
+      ) +
       collection(
         "登录会话",
         "退出其他会话会断开其他浏览器和 OpenCode 客户端，保留独立的 API 密钥。",

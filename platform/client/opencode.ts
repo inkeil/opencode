@@ -39,8 +39,8 @@ export async function connect(account: Account, data: Summary, desktop?: { home:
   }
   // Never pass credentials from a colocated platform installation to the agent.
   for (const name of Object.keys(base)) {
-    if (name.startsWith("UPSTREAM_") || name.startsWith("PLATFORM_MASTER_KEY") || name === "ADMIN_PASSWORD")
-      delete base[name]
+    const key = name.toUpperCase()
+    if (key.startsWith("UPSTREAM_") || key.startsWith("PLATFORM_") || key === "ADMIN_PASSWORD") delete base[name]
   }
   const { pass } = await request<{ pass: string }>("连接", { space: active.space }, account)
   // OpenCode and its tools see only a random capability for this loopback relay.

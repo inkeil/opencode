@@ -88,30 +88,30 @@ if (import.meta.main && Bun.argv[2] === "--demo-host" && process.send) {
   })
   Bun.env.UPSTREAM_DEMO_URL = model.url.origin + "/v1"
   Bun.env.UPSTREAM_DEMO_KEY = key
-  const { db, run, rows } = await import("../../store")
+  const { transaction, run, rows } = await import("../../store")
   const email = "demo@prism.invalid"
   const password = crypto.randomUUID()
   const digest = await Bun.password.hash(password)
-  db.transaction(() => {
-    run(
+  await transaction(async () => {
+    await run(
       "insert into users(email,password,root) values(?,?,1) on conflict(email) do update set password=excluded.password",
       email,
       digest,
     )
-    if (rows("select id from spaces limit 1").length) return
+    if ((await rows("select id from spaces limit 1")).length) return
     const now = Date.now()
     const expires = now + 3650 * 86400000
-    run("insert into plans values('本机体验',3650,100000)")
-    const id = Number(
-      run("insert into spaces(name,plan,expires,quota,balance) values('本机演示','本机体验',?,100000,100000)", expires)
-        .lastInsertRowid,
+    await run("insert into plans values('本机体验',3650,100000)")
+    const { lastInsertRowid: id } = await run(
+      "insert into spaces(name,plan,expires,quota,balance) values('本机演示','本机体验',?,100000,100000)",
+      expires,
     )
-    run("insert into members(space,email,role) values(?,?,'管理员')", id, email)
-    run("insert into providers values('本机模拟','DEMO',1)")
-    run("insert into models values('demo','本机模拟','demo',1,1)")
-    run("insert into grants values(?,'demo')", id)
-    run("insert into ledger(space,email,ref,amount,state,time) values(?,?,'R-DEMO',100000,'充值',?)", id, email, now)
-  }).immediate()
+    await run("insert into members(space,email,role) values(?,?,'管理员')", id, email)
+    await run("insert into providers values('本机模拟','DEMO',1)")
+    await run("insert into models values('demo','本机模拟','demo',1,1)")
+    await run("insert into grants values(?,'demo')", id)
+    await run("insert into ledger(space,email,ref,amount,state,time) values(?,?,'R-DEMO',100000,'充值',?)", id, email, now)
+  })
   const { server } = await import("../../server")
   process.send({ origin: server.url.origin, email, password })
 }
@@ -129,6 +129,7 @@ export async function startDemo() {
       TMP: Bun.env.TMP,
       TEMP: Bun.env.TEMP,
       NO_PROXY: "127.0.0.1",
+      PLATFORM_DATABASE: "sqlite",
       PLATFORM_DB: join(dir, "platform.sqlite"),
       PORT: "0",
       PLATFORM_ORIGIN: "http://127.0.0.1:0",

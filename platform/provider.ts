@@ -1,6 +1,6 @@
 import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto"
 import { existsSync, readFileSync, writeFileSync } from "node:fs"
-import { fail, rows, run } from "./store"
+import { dialect, fail, rows, run } from "./store"
 
 type Input = Record<string, unknown>
 type Provider = { name: string; slot: string; enabled: number; url: string | null }
@@ -35,15 +35,17 @@ function environment(slot: string) {
 
 // The wrapping key never goes into the database, including for single-file installs.
 let master: Buffer | undefined
-function masterKey() {
+async function masterKey(): Promise<Buffer> {
   if (master) return master
   const dbPath = Bun.env.PLATFORM_DB || "platform.sqlite"
   const file = Bun.env.PLATFORM_MASTER_KEY_FILE
   const path = file || dbPath + ".key"
   try {
     if (!Bun.env.PLATFORM_MASTER_KEY && !file && !existsSync(path)) {
-      if (rows("select 1 from provider_credentials limit 1").length) fail(503, "请恢复供应商加密密钥")
-      if (dbPath === ":memory:") return (master = randomBytes(32))
+      const stored = await rows("select 1 from provider_credentials limit 1")
+      if (master) return master
+      if (stored.length) fail(503, "请恢复供应商加密密钥")
+      if (dbPath === ":memory:" && dialect === "sqlite") return (master = randomBytes(32))
       writeFileSync(path, randomBytes(32).toString("hex"), { mode: 0o600, flag: "wx" })
     }
     const hex = Bun.env.PLATFORM_MASTER_KEY || readFileSync(path, "utf8").trim()
@@ -56,23 +58,23 @@ function masterKey() {
   }
 }
 
-function seal(name: string, credentials: Credentials) {
+async function seal(name: string, credentials: Credentials) {
   const iv = randomBytes(12)
-  const cipher = createCipheriv("aes-256-gcm", masterKey(), iv)
+  const cipher = createCipheriv("aes-256-gcm", await masterKey(), iv)
   cipher.setAAD(Buffer.from(JSON.stringify([name, credentials.url])))
   const encrypted = Buffer.concat([cipher.update(credentials.key, "utf8"), cipher.final()])
   return Buffer.concat([iv, cipher.getAuthTag(), encrypted]).toString("base64")
 }
 
-export function connection(name: string): Credentials {
-  const row = rows<Provider & { sealed: string | null }>(
+export async function connection(name: string): Promise<Credentials> {
+  const [row] = await rows<Provider & { sealed: string | null }>(
     "select p.name,p.slot,p.enabled,c.url,c.sealed from providers p left join provider_credentials c using(name) where p.name=?",
     name,
-  )[0]
+  )
   if (!row) fail(404, "供应商不存在")
   if (row.url === null) return environment(row.slot)
   const url = address(row.url)
-  const secret = masterKey()
+  const secret = await masterKey()
   try {
     const data = Buffer.from(row.sealed!, "base64")
     const cipher = createDecipheriv("aes-256-gcm", secret, data.subarray(0, 12))
@@ -85,10 +87,11 @@ export function connection(name: string): Credentials {
   }
 }
 
-export function providers() {
-  return rows<Provider>(
-    "select p.name,p.slot,p.enabled,c.url,(select count(*) from models where provider=p.name) modelCount from providers p left join provider_credentials c using(name) order by p.name",
-  ).map((p) => {
+export async function providers() {
+  const list = await rows<Provider & { modelCount: number }>(
+    `select p.name,p.slot,p.enabled,c.url,(select count(*) from models where provider=p.name) as "modelCount" from providers p left join provider_credentials c using(name) order by p.name`,
+  )
+  return list.map((p) => {
     if (p.url !== null) return { ...p, managed: true, configured: true }
     try {
       return { ...p, url: environment(p.slot).url, managed: false, configured: true }
@@ -98,7 +101,7 @@ export function providers() {
   })
 }
 
-function credentials(name: string, input: Input) {
+async function credentials(name: string, input: Input) {
   if (input.url !== undefined && typeof input.url !== "string") fail(400, "API 地址格式错误")
   if (input.key !== undefined && typeof input.key !== "string") fail(400, "API Key 格式错误")
   const url = input.url?.trim() ? address(input.url.trim()) : ""
@@ -110,25 +113,25 @@ function credentials(name: string, input: Input) {
     return { url, key }
   }
   if (!name) fail(400, "请填写 API Key")
-  const saved = connection(name)
+  const saved = await connection(name)
   if (url && url !== saved.url) fail(400, "更改 API 地址时必须重新填写 API Key")
   return saved
 }
 
 // Called inside the console write transaction. A slot-based provider stays intact
 // until the administrator explicitly supplies credentials to replace it.
-export function saveProvider(name: string, input: Input) {
+export async function saveProvider(name: string, input: Input) {
   if (input.enabled !== "启用" && input.enabled !== "停用") fail(400, "请选择供应商状态")
   const enabled = +(input.enabled === "启用")
-  const exists = rows("select 1 from providers where name=?", name).length > 0
+  const exists = (await rows("select 1 from providers where name=?", name)).length > 0
   if (exists && input.editing === "0") fail(409, "供应商已存在，请从列表编辑")
   if (!exists && input.editing === "1") fail(404, "供应商不存在")
   if (input.slot !== undefined) {
     if (typeof input.slot !== "string" || input.url || input.key) fail(400, "请选择一种配置方式")
-    if (rows("select 1 from provider_credentials where name=?", name).length) fail(409, "此供应商已由后台管理")
+    if ((await rows("select 1 from provider_credentials where name=?", name)).length) fail(409, "此供应商已由后台管理")
     const slot = input.slot.trim()
     environment(slot)
-    run(
+    await run(
       "insert into providers(name,slot,enabled) values(?,?,?) on conflict(name) do update set slot=excluded.slot,enabled=excluded.enabled",
       name,
       slot,
@@ -139,18 +142,18 @@ export function saveProvider(name: string, input: Input) {
   if (typeof input.url !== "string" || !input.url.trim()) fail(400, "请填写 API 地址")
   const replace = typeof input.key === "string" && input.key.trim()
   if (!exists && !replace) fail(400, "新供应商需要 API Key")
-  const config = credentials(name, input)
+  const config = await credentials(name, input)
   if (!replace) {
-    run("update providers set enabled=? where name=?", enabled, name)
+    await run("update providers set enabled=? where name=?", enabled, name)
     return
   }
-  const sealed = seal(name, config)
-  run(
+  const sealed = await seal(name, config)
+  await run(
     "insert into providers(name,slot,enabled) values(?,'',?) on conflict(name) do update set slot='',enabled=excluded.enabled",
     name,
     enabled,
   )
-  run(
+  await run(
     "insert into provider_credentials(name,url,sealed) values(?,?,?) on conflict(name) do update set url=excluded.url,sealed=excluded.sealed",
     name,
     config.url,
@@ -191,7 +194,7 @@ async function catalog(response: Response, key: string) {
 
 export async function discover(input: Input, signal: AbortSignal) {
   const name = typeof input.name === "string" ? input.name.trim() : ""
-  const source = credentials(name, input)
+  const source = await credentials(name, input)
   const start = performance.now()
   const timeout = AbortSignal.timeout(12000)
   try {

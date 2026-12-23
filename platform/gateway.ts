@@ -1,29 +1,28 @@
-import { db, rows, run, month, fail, finish, hash } from "./store"
+import { transaction, rows, run, month, fail, finish, hash } from "./store"
 import { connection } from "./provider"
 
-function authorize(req: Request) {
+async function authorize(req: Request) {
   const pass = req.headers.get("authorization")?.match(/^Bearer (pc_[a-f0-9]{64})$/i)?.[1]
   if (pass) {
-    const device = rows<{ id: number; space: number; email: string; expires: number }>(
+    const [device] = await rows<{ id: number; space: number; email: string; expires: number }>(
       `select p.id,p.space,p.email,s.expires from client_passes p
       join sessions u on u.hash=p.session and u.email=p.email
       join members m on m.space=p.space and m.email=p.email
       join spaces s on s.id=p.space join users a on a.email=p.email where a.status='正常' and s.status='正常' and p.hash=? and u.expires>?`,
       hash(pass),
       Date.now(),
-    )[0]
+    )
     if (!device) fail(401, "客户端已退出或会话过期")
     if (device.expires <= Date.now()) fail(403, "订阅未开通或已过期")
     return { ...device, prefix: "D" }
   }
   const token = req.headers.get("authorization")?.match(/^Bearer (ap_[a-f0-9]{64})$/i)?.[1]
-  const key =
-    token &&
-    rows<{ id: number; space: number; email: string; expires: number }>(
-      `select k.id,k.space,k.email,s.expires from keys k join members m using(space,email)
- join spaces s on s.id=k.space join users a on a.email=k.email where a.status='正常' and s.status='正常' and k.hash=? and k.revoked=0`,
-      hash(token),
-    )[0]
+  if (!token) fail(401, "无效或已撤销的密钥")
+  const [key] = await rows<{ id: number; space: number; email: string; expires: number }>(
+    `select k.id,k.space,k.email,s.expires from keys k join members m using(space,email)
+     join spaces s on s.id=k.space join users a on a.email=k.email where a.status='正常' and s.status='正常' and k.hash=? and k.revoked=0`,
+    hash(token),
+  )
   if (!key) fail(401, "无效或已撤销的密钥")
   if (key.expires <= Date.now()) fail(403, "订阅未开通或已过期")
   return { ...key, prefix: "K" }
@@ -31,44 +30,43 @@ function authorize(req: Request) {
 const available = `from grants g join models m on m.name=g.model join providers p on p.name=m.provider
 where g.space=? and m.enabled=1 and p.enabled=1`
 
-function reserve(req: Request, name: string) {
-  const key = authorize(req)
-  const model = rows<{ remote: string; provider: string; slot: string; price: number }>(
+async function reserve(req: Request, name: string) {
+  const key = await authorize(req)
+  const [model] = await rows<{ remote: string; provider: string; slot: string; price: number }>(
     "select m.remote,m.provider,p.slot,m.price " + available + " and m.name=?",
     key.space,
     name,
-  )[0]
+  )
   if (!model) fail(403, "无模型访问权限")
-  const upstream = connection(model.provider)
+  const upstream = await connection(model.provider)
   const nonce = req.headers.get("idempotency-key") ?? crypto.randomUUID()
   if (!/^[\w.:-]{1,128}$/.test(nonce)) fail(400, "请求标识无效")
   const ref = key.prefix + key.id + "-" + hash(nonce)
-  if (rows("select id from ledger where space=? and ref=?", key.space, ref).length)
+  if ((await rows("select id from ledger where space=? and ref=?", key.space, ref)).length)
     fail(409, "请求已受理，请勿重复提交")
   const start = Date.now()
-  const limits = rows<{ workspace: number; personal: number; total: number; spent: number }>(
+  const [limits] = await rows<{ workspace: number; personal: number; total: number; spent: number }>(
     `
- select s.budget workspace,m.budget personal,coalesce(-sum(l.amount),0) total,
- coalesce(-sum(case when l.email=m.email then l.amount end),0) spent
- from spaces s join members m on m.space=s.id left join ledger l on l.space=s.id
- and l.time>=? and l.state in ('预占','已结算') where s.id=? and m.email=?`,
+    select s.budget workspace,m.budget personal,cast(coalesce(-sum(l.amount),0) as bigint) total,
+    cast(coalesce(-sum(case when l.email=m.email then l.amount end),0) as bigint) spent
+    from spaces s join members m on m.space=s.id left join ledger l on l.space=s.id
+    and l.time>=? and l.state in ('预占','已结算') where s.id=? and m.email=?
+    group by s.budget,m.budget,m.email`,
     month(start),
     key.space,
     key.email,
-  )[0]
+  )
   if (limits.workspace && limits.total + model.price > limits.workspace)
     fail(429, "工作区月预算不足", "insufficient_quota")
   if (limits.personal && limits.spent + model.price > limits.personal) fail(429, "成员月预算不足", "insufficient_quota")
-  if (
-    !run(
-      "update spaces set used=used+1,balance=balance-? where id=? and used<quota and balance>=?",
-      model.price,
-      key.space,
-      model.price,
-    ).changes
+  const debit = await run(
+    "update spaces set used=used+1,balance=balance-? where id=? and used<quota and balance>=?",
+    model.price,
+    key.space,
+    model.price,
   )
-    fail(429, "余额或套餐次数不足", "insufficient_quota")
-  const charge = run(
+  if (!debit.changes) fail(429, "余额或套餐次数不足", "insufficient_quota")
+  const charge = await run(
     "insert into ledger(space,email,ref,route,model,amount,state,time) values(?,?,?,?,?,?,'预占',?)",
     key.space,
     key.email,
@@ -83,10 +81,13 @@ function reserve(req: Request, name: string) {
 
 export async function gateway(req: Request, path: string) {
   if (path === "/v1/models" && req.method === "GET") {
-    const key = authorize(req)
+    const models = await transaction(async () => {
+      const key = await authorize(req)
+      return rows("select m.name as id " + available, key.space)
+    }, true)
     return Response.json({
       object: "list",
-      data: rows("select m.name as id " + available, key.space).map((x) => ({
+      data: models.map((x) => ({
         ...x,
         object: "model",
         created: 0,
@@ -95,7 +96,7 @@ export async function gateway(req: Request, path: string) {
     })
   }
   if (path !== "/v1/chat/completions" || req.method !== "POST") fail(404, "接口不存在")
-  authorize(req)
+  await authorize(req)
   const input = await req.json().catch(() => null)
   if (
     typeof input?.model !== "string" ||
@@ -105,15 +106,32 @@ export async function gateway(req: Request, path: string) {
     (input.n ?? 1) !== 1
   )
     fail(400, "请检查模型、消息与流式参数")
-  const hold = db.transaction(reserve).immediate(req, input.model)
+  const hold = await transaction(() => reserve(req, input.model))
   const controller = new AbortController()
   const signal = AbortSignal.any([req.signal, controller.signal, AbortSignal.timeout(180000)])
-  const cancel = () => {
-    controller.abort()
-    finish(hold.id)
+  // Timeout, client cancellation and a valid terminal frame can race while the database is busy.
+  // The first decision owns the write. Every other path waits for that same result.
+  let outcome: Promise<boolean> | undefined
+  function settle(tokens?: number) {
+    signal.removeEventListener("abort", release)
+    return (outcome ??= finish(hold.id, tokens).then(
+      () => true,
+      () => {
+        console.error("网关账单更新失败，待核对预占记录", hold.id)
+        return false
+      },
+    ))
   }
-  signal.addEventListener("abort", () => finish(hold.id), { once: true })
+  async function release() {
+    await settle()
+  }
+  function stop() {
+    controller.abort()
+    return settle()
+  }
+  signal.addEventListener("abort", release, { once: true })
   try {
+    signal.throwIfAborted()
     const options = [
       "messages",
       "tools",
@@ -152,13 +170,15 @@ export async function gateway(req: Request, path: string) {
       if (!result?.choices?.[0]?.message || result.error || !finished(result.choices)) throw Error()
       const out = Response.json(completion(result, input.model), { headers: { "cache-control": "no-store" } })
       signal.throwIfAborted()
-      finish(hold.id, usage(result.usage))
+      if (!(await settle(usage(result.usage)))) fail(503, "账单更新失败，请联系管理员核对")
       return out
     }
     const body = response.body
     return new Response(
       new ReadableStream<Uint8Array>({
-        cancel,
+        async cancel() {
+          await stop()
+        },
         async start(stream) {
           const encoder = new TextEncoder()
           const send = (data: string) => stream.enqueue(encoder.encode("data: " + data + "\n\n"))
@@ -181,7 +201,7 @@ export async function gateway(req: Request, path: string) {
                 if (data === "[DONE]") {
                   if (!complete || tokens === undefined) throw Error()
                   signal.throwIfAborted()
-                  finish(hold.id, tokens)
+                  if (!(await settle(tokens))) throw Error()
                   send(data)
                   stream.close()
                   return
@@ -195,15 +215,15 @@ export async function gateway(req: Request, path: string) {
             }
             throw Error()
           } catch {
-            cancel()
-            stream.error(new Error("上游响应中断或缺少用量"))
+            const saved = await stop()
+            stream.error(new Error(saved ? "上游响应中断或缺少用量" : "账单更新失败，请联系管理员核对"))
           }
         },
       }),
       { headers: { "Content-Type": "text/event-stream", "Cache-Control": "no-store", "X-Accel-Buffering": "no" } },
     )
   } catch (err) {
-    cancel()
+    if (!(await stop())) fail(503, "账单更新失败，请联系管理员核对")
     if (err instanceof Response) throw err
     fail(502, "供应商请求失败、超时或缺少用量")
   }

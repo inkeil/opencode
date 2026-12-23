@@ -1,8 +1,9 @@
-import { fail, log, rows, run } from "./store"
+import { dialect, fail, log, rows, run } from "./store"
 
 const size = 50
 const day = 86400000
 const states = ["充值", "冲正", "已结算", "预占", "已释放"]
+const position = dialect === "postgres" ? "strpos" : "instr"
 type Plan = { name: string; days: number; quota: number }
 type Subscription = { plan: string | null; expires: number; quota: number; used: number }
 
@@ -20,27 +21,27 @@ function count(value: unknown, max = 100000000) {
 }
 
 // The console checks root access and runs this inside its write transaction.
-export function billingAction(
+export async function billingAction(
   action: string,
   data: Record<string, unknown>,
   space: number,
   email: string,
-): object | undefined {
+): Promise<object | undefined> {
   const catalog = action === "保存套餐" || action === "删除套餐"
   if (!catalog && !["开通套餐", "续订套餐", "终止套餐", "手动充值", "冲正充值"].includes(action)) return
   if (!catalog && !space) fail(400, "请先选择工作区")
   const now = Date.now()
-  function done(target: string) {
-    log(catalog ? 0 : space, email, action, target)
+  async function done(target: string) {
+    await log(catalog ? 0 : space, email, action, target)
     return {}
   }
   if (action === "手动充值") {
     const amount = count(data.amount)
     const ref = "R-" + text(data.ref, "外部流水号")
-    if (rows("select 1 from ledger where space=? and ref=?", space, ref).length)
+    if ((await rows("select 1 from ledger where space=? and ref=?", space, ref)).length)
       fail(409, "该充值流水号已使用，请核对原记录")
     // Leave room for every pending reservation to be released.
-    const result = run(
+    const result = await run(
       `update spaces set balance=balance+? where id=? and balance+? <= 9000000000000 +
        (select coalesce(sum(amount),0) from ledger where space=? and state='预占')`,
       amount,
@@ -49,7 +50,7 @@ export function billingAction(
       space,
     )
     if (!result.changes) fail(409, "充值后余额与预占点数之和超出上限")
-    run(
+    await run(
       "insert into ledger(space,email,ref,amount,state,time) values(?,?,?,?,'充值',?)",
       space,
       email,
@@ -62,20 +63,23 @@ export function billingAction(
   if (action === "冲正充值") {
     const id = count(data.id, Number.MAX_SAFE_INTEGER)
     const reason = text(data.reason, "冲正原因")
-    const credit = rows<{ amount: number; ref: string }>(
-      "select amount,ref from ledger where space=? and id=? and state='充值' and amount>0",
-      space,
-      id,
+    const credit = (
+      await rows<{ amount: number; ref: string }>(
+        "select amount,ref from ledger where space=? and id=? and state='充值' and amount>0",
+        space,
+        id,
+      )
     )[0]
     if (!credit) fail(404, "当前工作区没有这笔充值")
     // A unique reference per source row makes retries safe without changing the original entry.
     const ref = "C-" + id
-    if (rows("select 1 from ledger where space=? and ref=?", space, ref).length) fail(409, "这笔充值已冲正")
+    if ((await rows("select 1 from ledger where space=? and ref=?", space, ref)).length) fail(409, "这笔充值已冲正")
     if (
-      !run("update spaces set balance=balance-? where id=? and balance>=?", credit.amount, space, credit.amount).changes
+      !(await run("update spaces set balance=balance-? where id=? and balance>=?", credit.amount, space, credit.amount))
+        .changes
     )
       fail(409, "可用余额不足，无法全额冲正")
-    run(
+    await run(
       "insert into ledger(space,email,ref,amount,state,time) values(?,?,?,?,'冲正',?)",
       space,
       email,
@@ -87,19 +91,19 @@ export function billingAction(
   }
   if (catalog) {
     const name = text(data.name, "套餐名称")
-    const old = rows<Plan>("select * from plans where name=?", name)[0]
+    const old = (await rows<Plan>("select * from plans where name=?", name))[0]
     if (!old && (action === "删除套餐" || data.editing === "1")) fail(404, "套餐已删除，请刷新目录")
     if (old && data.editing === "0") fail(409, "套餐名称已存在，请从目录中编辑")
     if (old && data.terms !== undefined && data.terms !== `${old.days}/${old.quota}`)
       fail(409, "套餐已变更，请刷新目录后重试")
     if (action === "删除套餐") {
       // Purchased terms live on spaces. Removing the offer must not cancel existing subscriptions.
-      run("delete from plans where name=?", name)
+      await run("delete from plans where name=?", name)
       return done(`${name} · ${old.days} 天 · ${old.quota} 次`)
     }
     const days = count(data.days, 3650)
     const quota = count(data.quota)
-    run(
+    await run(
       "insert into plans values(?,?,?) on conflict(name) do update set days=excluded.days,quota=excluded.quota",
       name,
       days,
@@ -107,16 +111,16 @@ export function billingAction(
     )
     return done(`${name} · ${days} 天 · ${quota} 次`)
   }
-  const current = rows<Subscription>("select plan,expires,quota,used from spaces where id=?", space)[0]
+  const current = (await rows<Subscription>("select plan,expires,quota,used from spaces where id=?", space))[0]
   if (!current) fail(404, "工作区不存在")
   if (data.expires !== undefined && String(current.expires) !== String(data.expires))
     fail(409, "订阅已变更，请刷新后重试")
-  if (rows("select 1 from ledger where space=? and state='预占' limit 1", space).length)
+  if ((await rows("select 1 from ledger where space=? and state='预占' limit 1", space)).length)
     fail(409, "尚有调用正在处理，请在结算后重试")
   const active = current.expires > now
   if (action === "终止套餐") {
     if (!current.plan || !active) fail(409, "没有生效中的订阅")
-    run("update spaces set plan=null,expires=0,quota=0,used=0 where id=?", space)
+    await run("update spaces set plan=null,expires=0,quota=0,used=0 where id=?", space)
     return done(
       `${current.plan} · 原到期 ${new Date(current.expires).toISOString()} · 已用 ${current.used}/${current.quota} 次`,
     )
@@ -124,14 +128,14 @@ export function billingAction(
   const renew = action === "续订套餐"
   const name = text(renew ? (data.name ?? current.plan) : data.name, "套餐名称")
   if (renew && name !== current.plan) fail(409, "只能续订当前套餐，请刷新后重试")
-  const plan = rows<Plan>("select * from plans where name=?", name)[0]
+  const plan = (await rows<Plan>("select * from plans where name=?", name))[0]
   if (!plan) fail(400, "套餐已下架，请选择其他套餐")
   if (data.terms !== undefined && data.terms !== `${plan.days}/${plan.quota}`) fail(409, "套餐已变更，请刷新目录后重试")
   const carry = renew && active
   const expires = (carry ? current.expires : now) + plan.days * day
   const quota = (carry ? current.quota : 0) + plan.quota
   if (!Number.isSafeInteger(quota) || expires > 8640000000000000) fail(409, "续订超过可用范围")
-  run(
+  await run(
     "update spaces set plan=?,expires=?,quota=?,used=? where id=?",
     name,
     expires,
@@ -142,7 +146,7 @@ export function billingAction(
   return done(`${name} · ${quota} 次 · 到期 ${new Date(expires).toISOString()}`)
 }
 
-export function billingView(
+export async function billingView(
   data: Record<string, unknown>,
   user: { email: string; root: number },
   space: number,
@@ -164,10 +168,10 @@ export function billingView(
     args.push(count(filters.get("until"), 8640000000000000))
   }
   const range = common.length ? " and " + common.join(" and ") : ""
-  const ledger = ["space=? and (? or email=?)" + range]
+  const ledger = ["space=? and (?=1 or email=?)" + range]
   const params = [space, +manager, user.email, ...args]
   if (keyword) {
-    ledger.push("instr(lower(email||' '||ref||' '||coalesce(model,'')||' '||state||' #'||id),lower(?))>0")
+    ledger.push(`${position}(lower(email||' '||ref||' '||coalesce(model,'')||' '||state||' #'||id),lower(?))>0`)
     params.push(keyword)
   }
   const state = filters?.get("state")
@@ -182,17 +186,19 @@ export function billingView(
     params.push(count(data.ledgerMaxId, Number.MAX_SAFE_INTEGER))
   }
   const where = " from ledger where " + ledger.join(" and ")
-  const stats = rows<{ total: number; credit: number; debit: number; held: number }>(
-    `select count(*) total,
-     coalesce(sum(case when state in ('充值','冲正') then amount else 0 end),0) credit,
-     coalesce(sum(case when state='已结算' then -amount else 0 end),0) debit,
-     coalesce(sum(case when state='预占' then -amount else 0 end),0) held` + where,
-    ...params,
+  const stats = (
+    await rows<{ total: number; credit: number; debit: number; held: number }>(
+      `select count(*) total,
+     cast(coalesce(sum(case when state in ('充值','冲正') then amount else 0 end),0) as bigint) credit,
+     cast(coalesce(sum(case when state='已结算' then -amount else 0 end),0) as bigint) debit,
+     cast(coalesce(sum(case when state='预占' then -amount else 0 end),0) as bigint) held` + where,
+      ...params,
+    )
   )[0]
-  const audit = ["((space=? and space>0) or (? and space=0))" + range]
+  const audit = ["((space=? and space>0) or (?=1 and space=0))" + range]
   const values = [space, user.root, ...args]
   if (keyword) {
-    audit.push("instr(lower(email||' '||action||' '||target),lower(?))>0")
+    audit.push(`${position}(lower(email||' '||action||' '||target),lower(?))>0`)
     values.push(keyword)
   }
   if (filters?.get("scope") === "global") audit.push("space=0")
@@ -202,8 +208,8 @@ export function billingView(
     billingPageSize: size,
     ledgerTotal: stats.total,
     ledgerStats: stats,
-    ledger: rows(
-      `select id,space,email,ref,model,amount,state,tokens,time,closed,case when ? then route end route,
+    ledger: await rows(
+      `select id,space,email,ref,model,amount,state,tokens,time,closed,case when ?=1 then route end route,
        case when state='充值' then (select c.id from ledger c where c.space=ledger.space and c.ref='C-'||ledger.id) end reversal` +
         where +
         " order by id desc limit ? offset ?",
@@ -212,11 +218,13 @@ export function billingView(
       size,
       offset,
     ),
-    auditTotal: manager ? rows<{ n: number }>("select count(*) n" + events, ...values)[0].n : 0,
-    audit: manager ? rows("select *" + events + " order by id desc limit ? offset ?", ...values, size, offset) : [],
+    auditTotal: manager ? (await rows<{ n: number }>("select count(*) n" + events, ...values))[0].n : 0,
+    audit: manager
+      ? await rows("select *" + events + " order by id desc limit ? offset ?", ...values, size, offset)
+      : [],
     ...(user.root
       ? {
-          plans: rows(
+          plans: await rows(
             `select p.name,p.days,p.quota,
         (select count(*) from spaces where plan=p.name and expires>?) subscribers from plans p order by p.name`,
             Date.now(),

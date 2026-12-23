@@ -13,13 +13,26 @@
 
 仅监听 IPv4 本机回环地址，不能直接供其他电脑访问。启动器使用系统自带的 Windows PowerShell 5.1，脚本执行策略参数仅作用于本次进程。服务进程不加载 .env，也不继承系统里的管理员、主密钥、代理或供应商变量。迁移依赖环境变量的旧供应商时，请先改用控制台保存的连接。
 
+## 切换 SQLite 和 PostgreSQL
+
+首次运行使用 SQLite。已有 PostgreSQL 实例时，可将本机服务接到该实例。便携包不包含 PostgreSQL 服务器，请提前准备可连接的数据库、专用账号和在库内创建 schema 及表的权限。
+
+1. 新包先运行一次 `Start.cmd`，保存管理员信息并确认能登录。等待调用全部结算，按 Ctrl+C 停服。迁移前建议先双击 `Backup.cmd` 备份。迁移期间请关闭连接同一份数据的其他服务。
+2. 双击 `Use-PostgreSQL.cmd`。首次按提示输入 `postgres://user:pass@host:port/db` 形式的连接串，输入内容隐藏。密码中的特殊字符应按 URL 编码。不要将连接串作为命令行参数，也不要放进 .env。远程连接请按照数据库服务方要求配置 TLS。
+3. 迁移会复制账号、工作区和成员、授权、供应商、模型、套餐、密钥、余额、流水及审计记录。完成迁移后，程序自动更新 `data\platform.sqlite.engine`。看到切换成功提示后，重新双击 `Start.cmd`，确认当前引擎，使用原账号重新登录并核对数据。
+4. 需要回到本机数据库时，先停服并备份，再双击 `Use-SQLite.cmd`。它从当前 PostgreSQL 复制最新数据，不能通过删除引擎文件来切换。重复选择当前引擎会跳过迁移。
+
+连接串保存在当前 Windows 账号专用的 `data\platform.sqlite.postgres` 文件中，文件内容为明文。后续启动和切换自动复用。需要修改时先停服，在受保护的本机环境中用 UTF-8 无 BOM 编辑该文件。若正在使用 SQLite，也可将旧连接文件移至安全位置，再运行 `Use-PostgreSQL.cmd` 重新输入。
+
+切换失败时请保留源数据库、主密钥和引擎文件。核对连接地址、账号权限、网络和剩余磁盘空间，按窗口提示排除故障后重试。首次切换未完成且仍在使用 SQLite 时，会清除本次新输入的连接串。不要手改引擎文件或用遗留的 SQLite 文件覆盖现有数据。
+
 ## 备份和迁移
 
 - `app` 存放业务代码，`runtime` 存放运行时和启动辅助程序。`data` 下的 `platform.sqlite` 是数据库，`platform.sqlite.key` 是供应商加密主密钥。启动前将数据目录和数据库相关文件限制为当前 Windows 用户可访问。
-- 停止服务后双击 `Backup.cmd`，备份生成于 `backups\年月日-时分秒`。也可以在 PowerShell 中指定全新目录。备份会创建 SQLite 快照、检查数据库并复制配套密钥，拒绝覆盖。若中断，请勿使用名称以 `.partial-` 开头的目录。
+- 停止服务后双击 `Backup.cmd`，备份生成于 `backups\年月日-时分秒`。也可以在 PowerShell 中指定全新目录。两种引擎都导出为 SQLite 快照和配套主密钥，不含 PostgreSQL 连接串、引擎选择文件和临时登录会话。备份拒绝覆盖。若中断，请勿使用名称以 `.partial-` 开头的目录。
 - 数据库和主密钥一同泄露可导致上游密钥泄露。请将备份视为敏感数据，在受控的加密介质中传输和保存。不要把 data、backups 或含有它们的整个目录当作安装包分发。
-- **迁移**。停止旧服务、完成备份，将整个解压目录复制到新机器，或将同版本 ZIP 解压到全新目录，再把一次完整备份目录复制为 `data`。复制目录本身或将两个文件直接放在 data 下，不能多套一层。用目标 Windows 用户执行复制，不保留原机器的权限。不要混用两次备份的密钥或将文件覆盖到正在使用的 data。验证新机器可以登录及访问原有供应商，再停用旧副本。
-- **升级**。先停止并备份。推荐把新 ZIP 解压到另一目录，再复制刚生成的快照为 data。原地升级时整体替换 app，配套更新 runtime、启动脚本和许可文件，保留 data 与 backups。回退时使用旧程序及升级前的备份。
+- **迁移到新电脑**。停服后备份，将同版本 ZIP 解压到新目录，再把一次完整备份复制为 `data`。两个文件应直接放在 data 下。恢复后默认运行 SQLite，如需 PostgreSQL 可再次切换。若要继续使用原 PostgreSQL 库，可停服后安全复制整个程序目录，保留原连接文件、引擎选择文件和主密钥。不要让两台机器同时写入同一份数据。使用目标 Windows 用户复制，不保留旧机器的文件权限。
+- **升级**。先停止并备份。整体替换 app，配套更新 runtime、脚本和许可文件，保留 data 与 backups。若要保持当前 PostgreSQL 连接，不要用 SQLite 备份目录替换 data。回退时使用旧程序及升级前的备份。
 - **恢复**。停服后将原 data 改名保留，再把完整备份目录复制为 data。仅恢复主文件可能漏掉尚未写回的 WAL 数据。文件不齐时启动器会停止，不会生成替代密钥。密码遗失时只能使用仍掌握账号密码的完整备份恢复。
 
     .\Backup.cmd -Destination "D:\Prism-Backups\before-upgrade"
@@ -30,4 +43,4 @@
 
     powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\platform\portable\windows\build.ps1 -BunPath D:\tools\bun.exe -Output D:\dist\Prism-Server.zip
 
-程序许可见根目录 LICENSE，运行时及其第三方组件说明见 runtime/BUN-LICENSE.md。离线启动不依赖外网，向真实上游发起模型请求时需要可用的网络连接。
+程序许可见根目录 LICENSE，运行时及其第三方组件说明见 runtime/BUN-LICENSE.md。SQLite 支持离线启动，使用 PostgreSQL 或访问远程模型时需要可连接对应服务。
