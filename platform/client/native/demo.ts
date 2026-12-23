@@ -74,6 +74,10 @@ if (import.meta.main && Bun.argv[2] === "--demo-host" && process.send) {
     port: 0,
     development: false,
     async fetch(req) {
+      if (req.method === "GET" && new URL(req.url).pathname === "/v1/models") {
+        if (req.headers.get("authorization") !== "Bearer " + key) return new Response(null, { status: 403 })
+        return Response.json({ object: "list", data: [{ id: "demo", object: "model" }] })
+      }
       if (req.method !== "POST" || new URL(req.url).pathname !== "/v1/chat/completions")
         return new Response(null, { status: 404 })
       if (req.headers.get("authorization") !== "Bearer " + key) return new Response(null, { status: 403 })

@@ -1,4 +1,5 @@
-import { db, rows, run, month, fail, finish, hash, endpoint } from "./store"
+import { db, rows, run, month, fail, finish, hash } from "./store"
+import { connection } from "./provider"
 
 function authorize(req: Request) {
   const pass = req.headers.get("authorization")?.match(/^Bearer (pc_[a-f0-9]{64})$/i)?.[1]
@@ -32,13 +33,13 @@ where g.space=? and m.enabled=1 and p.enabled=1`
 
 function reserve(req: Request, name: string) {
   const key = authorize(req)
-  const model = rows<{ remote: string; slot: string; price: number }>(
-    "select m.remote,p.slot,m.price " + available + " and m.name=?",
+  const model = rows<{ remote: string; provider: string; slot: string; price: number }>(
+    "select m.remote,m.provider,p.slot,m.price " + available + " and m.name=?",
     key.space,
     name,
   )[0]
   if (!model) fail(403, "无模型访问权限")
-  const upstream = endpoint(model.slot)
+  const upstream = connection(model.provider)
   const nonce = req.headers.get("idempotency-key") ?? crypto.randomUUID()
   if (!/^[\w.:-]{1,128}$/.test(nonce)) fail(400, "请求标识无效")
   const ref = key.prefix + key.id + "-" + hash(nonce)
@@ -71,7 +72,7 @@ function reserve(req: Request, name: string) {
     key.space,
     key.email,
     ref,
-    model.slot + " / " + model.remote,
+    (model.slot || model.provider) + " / " + model.remote,
     name,
     -model.price,
     start,
@@ -128,7 +129,7 @@ export async function gateway(req: Request, path: string) {
       "seed",
       "reasoning_effort",
     ]
-    const response = await fetch(hold.upstream.url, {
+    const response = await fetch(hold.upstream.url + "/chat/completions", {
       method: "POST",
       redirect: "error",
       signal,

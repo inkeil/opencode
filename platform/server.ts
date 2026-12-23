@@ -1,4 +1,5 @@
-import { db, rows, run, month, endpoint, hash, secret, fail, log } from "./store"
+import { db, rows, run, month, hash, secret, fail, log } from "./store"
+import { discover, providers, saveProvider } from "./provider"
 import { gateway } from "./gateway"
 import { deviceAction } from "./device"
 
@@ -102,6 +103,13 @@ async function consoleApi(req: Request, ip: string, client = false) {
     return user
   }
   const actor = current()
+  // Upstream I/O must never hold the SQLite writer lock.
+  if (action === "拉取模型") {
+    if (!actor.root) fail(403, "需要平台管理员权限")
+    const result = await discover(data, req.signal)
+    current()
+    return reply(result)
+  }
   const password = async () => {
     if (typeof data.password !== "string" || data.password.length < 12 || data.password.length > 256)
       fail(400, "密码应为 12–256 位")
@@ -180,7 +188,7 @@ async function consoleApi(req: Request, ip: string, client = false) {
             : [],
           ...(user.root
             ? {
-                providers: rows("select * from providers"),
+                providers: providers(),
                 catalog: rows("select * from models"),
                 plans: rows("select * from plans"),
                 accounts: rows("select email,root from users"),
@@ -213,20 +221,16 @@ async function consoleApi(req: Request, ip: string, client = false) {
       }
       if (action === "保存供应商") {
         root()
-        const slot = field("slot")
-        endpoint(slot)
-        run(
-          "insert into providers values(?,?,?) on conflict(name) do update set slot=excluded.slot,enabled=excluded.enabled",
-          field("name"),
-          slot,
-          +(data.enabled === "启用"),
-        )
-        return done(field("name") + " · " + slot + " " + field("enabled"), {}, 0)
+        const name = field("name")
+        saveProvider(name, data)
+        return done(name + " · " + field("enabled"), {}, 0)
       }
       if (action === "保存模型") {
         root()
         const name = field("name")
         if (!/^[\w.-]+$/.test(name)) fail(400, "模型别名仅限英文、数字、点、下划线和短横线")
+        if (data.editing === "0" && rows("select 1 from models where name=?", name).length)
+          fail(409, "模型别名已存在，请选择其他别名或从目录编辑")
         run(
           "insert into models values(?,?,?,?,?) on conflict(name) do update set provider=excluded.provider,remote=excluded.remote,price=excluded.price,enabled=excluded.enabled",
           name,

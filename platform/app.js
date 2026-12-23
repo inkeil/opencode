@@ -6,6 +6,7 @@ let space = "",
   filter = "",
   tab = "概览",
   state,
+  probe,
   timer
 function toast(message) {
   $("output").textContent = message
@@ -42,6 +43,7 @@ const table = (titles, rows, empty = "暂无记录") =>
 const email = input("email", "邮箱", "email")
 const password = input("password", "密码", "password", "至少 12 位")
 function clearView() {
+  probe?.abort()
   $("dialog").close()
   app.replaceChildren()
   space = ""
@@ -54,13 +56,15 @@ function login() {
   clearView()
   app.innerHTML = `<div class="login">${logo}<h1>登录控制台</h1><p>使用管理员分配的账号访问工作区</p>${form("登录", email, password)}</div>`
 }
-async function call(action, params = {}) {
+async function call(action, params = {}, signal) {
   const res = await fetch("/api/experimental/console/action", {
     method: "POST",
+    signal,
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ space: String(space), action, filter, page: String(page), ...params }),
   })
   const result = await res.json()
+  if (signal?.aborted) return
   if (res.status === 401 && action !== "登录") {
     login()
     return
@@ -75,7 +79,8 @@ async function call(action, params = {}) {
   if (!res.ok) throw Error(result.error.message)
   return result
 }
-async function refresh() {
+async function refresh(provider) {
+  probe?.abort()
   app.inert = true
   const data = await call("读取").finally(() => {
     app.inert = false
@@ -86,10 +91,11 @@ async function refresh() {
   }
   state = data
   space = data.active?.id || ""
-  render(data)
+  render(data, provider)
 }
-function render(s) {
+function render(s, provider) {
   const root = s.user.root
+  if (!root && tab === "供应商与模型") tab = "概览"
   const links = space
     ? ["概览", "用量预算", "API 密钥", "模型访问", "账单流水", ...(s.manager ? ["成员管理", "审计日志"] : [])]
     : ["概览"]
@@ -103,11 +109,11 @@ function render(s) {
     space = e.target.value
     go("概览")
   }
+  if (root && tab === "供应商与模型") manageProviders(s, provider)
 }
 function content(s) {
   const info = s.info
   const name = input("name", "名称")
-  const enabled = select("enabled", "状态", ["启用", "停用"])
   const pager = (items) =>
     `<footer><button class="soft" data-page="-1" ${page === 1 ? "disabled" : ""}>上一页</button>${page}<button class="soft" data-page="1" ${items.length < 50 ? "disabled" : ""}>下一页</button></footer>`
   const bills = (items) =>
@@ -144,38 +150,7 @@ function content(s) {
         ),
       )
     )
-  if (tab === "供应商与模型")
-    return (
-      box(
-        "供应商",
-        form("保存供应商", name, input("slot", "环境变量代号", "text", "如 DEV"), enabled) +
-          table(
-            "名称 代号 状态",
-            s.providers.map((x) => [esc(x.name), esc(x.slot), x.enabled ? "启用" : "停用"]),
-          ),
-        "同名保存会更新配置。地址和密钥由部署人员设置。",
-      ) +
-      box(
-        "模型目录",
-        form(
-          "保存模型",
-          input("name", "模型别名"),
-          select(
-            "provider",
-            "供应商",
-            s.providers.map((x) => x.name),
-          ),
-          input("remote", "上游模型 ID"),
-          input("price", "点数 / 次", "number"),
-          enabled,
-        ) +
-          table(
-            "别名 供应商 上游模型 单价 状态",
-            s.catalog.map((x) => [esc(x.name), esc(x.provider), esc(x.remote), x.price, x.enabled ? "启用" : "停用"]),
-          ),
-        "同名保存会更新所有已授权工作区的路由和单价。",
-      )
-    )
+  if (tab === "供应商与模型" && s.user.root) return providerPage()
   if (tab === "套餐与充值")
     return (
       box(
@@ -328,6 +303,293 @@ function content(s) {
     box("最近流水", bills(s.ledger.slice(0, 6)))
   )
 }
+function providerPage() {
+  return `<div class="provider-grid">
+  <section>
+    <div class="provider-title"><h3>供应商连接</h3><span id="provider-mode" class="good"></span></div>
+    <label>选择供应商<select id="provider-choice"><option value="">＋ 新增供应商</option></select></label>
+    <form id="provider-form" autocomplete="off">
+      <label class="wide">供应商名称<input name="name" maxlength="100" placeholder="例如 研发模型服务" required></label>
+      <label>状态<select name="enabled"><option>启用</option><option>停用</option></select></label>
+      <label class="full">API 基础地址<input name="url" type="url" placeholder="https://api.example.com/v1" spellcheck="false" required></label>
+      <p class="full">填写 OpenAI 兼容的 HTTPS 地址，本机可用 HTTP。无需填写 /chat/completions。</p>
+      <label class="full">API 密钥<input name="key" type="password" autocomplete="new-password" spellcheck="false" required></label>
+      <p class="full" id="credential-note"></p>
+      <div class="full provider-actions"><button type="button" id="probe" class="soft">测试连接</button><button>保存供应商</button></div>
+    </form>
+    <details id="legacy">
+      <summary>使用服务器环境变量</summary>
+      <p>沿用上方名称和状态。请先在服务器设置 UPSTREAM_DEV_URL 和 UPSTREAM_DEV_KEY，将 DEV 换成实际代号。</p>
+      <form id="slot-form">
+        <label>环境变量代号<input name="slot" placeholder="DEV" pattern="[A-Z0-9_]{1,40}" title="1 至 40 位大写字母、数字或下划线" required></label>
+        <button class="soft">保存代号</button>
+      </form>
+    </details>
+  </section>
+  <section class="discovery">
+    <div class="provider-title"><h3>上游模型</h3><button id="refresh-models" class="soft">刷新列表</button></div>
+    <p>测试和刷新只请求 GET /models，不发送付费对话。最多显示 2,000 个模型，连通不代表所有模型都可调用。</p>
+    <div id="probe-status" role="status"></div>
+    <input type="search" id="remote-search" aria-label="筛选上游模型" placeholder="按模型 ID 筛选" disabled>
+    <div id="remote-models" aria-label="上游模型列表"></div>
+    <p>上游没有列表接口？保存供应商后可在下方手动录入模型。</p>
+  </section>
+  </div>
+  <section id="catalog">
+    <div class="provider-title"><h3>模型目录</h3><button class="soft" id="access-link"></button></div>
+    <p>新模型需在「模型访问」中单独授权。修改已有模型将影响所有已授权的工作区。</p>
+    <form id="model-form">
+      <label>供应商<select name="provider" required><option value="">请选择供应商</option></select></label>
+      <label>上游模型 ID<input name="remote" maxlength="100" spellcheck="false" placeholder="可手动填写" required></label>
+      <label>模型别名<input name="name" maxlength="100" pattern="[A-Za-z0-9_.\\-]+" title="仅限英文、数字、点、下划线和短横线" placeholder="用于客户端调用" required></label>
+      <label>点数 / 次<input name="price" type="number" min="1" max="100000000" value="1" required></label>
+      <label>状态<select name="enabled"><option>启用</option><option>停用</option></select></label>
+      <div class="provider-actions"><button type="button" id="cancel-edit" class="soft" hidden>取消编辑</button><button id="save-model">保存模型</button></div>
+    </form>
+    <div class="scroll"><table><thead><tr><th>别名</th><th>供应商</th><th>上游模型 ID</th><th>点数 / 次</th><th>状态</th><th>操作</th></tr></thead><tbody></tbody></table></div>
+    <div id="empty-catalog" class="empty">还没有模型。选择上游模型或手动录入第一个模型。</div>
+  </section>`
+}
+
+function manageProviders(s, selected) {
+  const choose = $("#provider-choice")
+  const connection = $("#provider-form")
+  const fields = connection.elements
+  const slot = $("#slot-form")
+  const model = $("#model-form")
+  const item = model.elements
+  const search = $("#remote-search")
+  const list = $("#remote-models")
+  const status = $("#probe-status")
+  const saved = () => s.providers.find((x) => x.name === choose.value)
+  const normalized = (url) => url.trim().replace(/\/+$/, "")
+  const supplied = () =>
+    !!saved()?.configured && normalized(fields.url.value) === normalized(saved().url) && !fields.key.value
+  const known = new Set(s.catalog.map((x) => x.name))
+  const active = $("#access-link")
+  active.textContent = space ? "前往模型授权 →" : "创建工作区 →"
+  active.dataset.tab = space ? "模型访问" : "工作区与账号"
+  for (const x of s.providers) {
+    const label = x.name + " · " + (x.enabled ? "启用" : "停用") + (x.configured ? "" : " · 未配置")
+    choose.add(new Option(label, x.name))
+    item.provider.add(new Option(label, x.name))
+  }
+
+  let models = []
+  let editing
+  let dirty = false
+  let previous = ""
+  function resetList(message) {
+    probe?.abort()
+    models = []
+    list.replaceChildren()
+    search.value = ""
+    search.disabled = true
+    status.textContent = message
+    status.className = ""
+    $("#probe").disabled = $("#refresh-models").disabled = false
+  }
+  function credentials() {
+    const current = saved()
+    const same = current?.configured && normalized(fields.url.value) === normalized(current.url)
+    fields.key.required = !same
+    fields.key.placeholder = same ? "留空保留原密钥" : "请输入 API 密钥"
+    $("#credential-note").textContent = !same
+      ? current
+        ? "更改地址或补全配置时必须重新输入密钥。"
+        : "密钥由平台托管，保存后不再显示。"
+      : current.managed
+        ? "留空保留原密钥。更改地址时必须重新输入。"
+        : "留空沿用环境变量。填写新密钥后将切换为平台托管。"
+  }
+  function selectProvider() {
+    const current = saved()
+    if (dirty && !confirm("放弃未保存的供应商配置？")) {
+      choose.value = previous
+      return false
+    }
+    previous = choose.value
+    dirty = false
+    connection.reset()
+    slot.reset()
+    fields.name.setCustomValidity("")
+    fields.name.readOnly = !!current
+    fields.name.value = current?.name || ""
+    fields.url.value = current?.url || ""
+    fields.enabled.value = current && !current.enabled ? "停用" : "启用"
+    $("#provider-mode").textContent = !current ? "新增" : current.managed ? "平台托管" : "环境变量 · " + current.slot
+    $("#legacy").hidden = !!current?.managed
+    $("#legacy").open = false
+    if (current && !current.managed) slot.elements.slot.value = current.slot
+    if (!editing && !item.remote.value && !item.name.value) item.provider.value = choose.value
+    credentials()
+    resetList(current ? "配置不完整，请补充连接信息。" : "填写基础地址和密钥后，点击「测试连接」查看可用模型。")
+    if (current?.configured) discover()
+    return true
+  }
+  choose.onchange = selectProvider
+  connection.oninput = (e) => {
+    dirty = true
+    fields.name.setCustomValidity("")
+    if (e.target !== fields.url && e.target !== fields.key) return
+    if (e.target === fields.url && saved()) fields.key.value = ""
+    credentials()
+    resetList("连接信息已更改，请重新测试。")
+  }
+  slot.oninput = () => (dirty = true)
+  function validConnection() {
+    credentials()
+    return fields.url.reportValidity() && fields.key.reportValidity()
+  }
+  async function discover() {
+    if (!validConnection()) return
+    const stored = supplied()
+    resetList("正在测试连接并获取模型…")
+    $("#probe").disabled = $("#refresh-models").disabled = true
+    probe = new AbortController()
+    const signal = probe.signal
+    try {
+      const params = stored ? { name: choose.value } : { name: "", url: fields.url.value.trim(), key: fields.key.value }
+      const result = await call("拉取模型", params, signal)
+      if (!result || signal.aborted || !list.isConnected) return
+      models = result.models
+      status.className = "connected"
+      status.textContent =
+        `连接成功 · ${result.latencyMs} ms · ${number(models.length)} 个模型` +
+        (stored ? "" : " · 仅预览，保存后可添加")
+      search.disabled = !models.length
+      showModels()
+    } catch (error) {
+      if (signal.aborted) return
+      status.className = "failed"
+      status.textContent = "获取模型失败，请检查地址、密钥或接口支持情况。" + error.message
+    } finally {
+      if (!signal.aborted) $("#probe").disabled = $("#refresh-models").disabled = false
+    }
+  }
+  $("#probe").onclick = $("#refresh-models").onclick = discover
+  function showModels() {
+    const query = search.value.trim().toLowerCase()
+    const rows = document.createDocumentFragment()
+    const stored = supplied()
+    const published = new Set(s.catalog.filter((x) => x.provider === choose.value).map((x) => x.remote))
+    for (const id of models) {
+      if (!id.toLowerCase().includes(query)) continue
+      const row = document.createElement("div")
+      const name = document.createElement("span")
+      name.textContent = id
+      const button = document.createElement("button")
+      button.className = "soft"
+      const exists = stored && published.has(id)
+      button.disabled = !stored || exists || id.length > 100
+      button.textContent = exists ? "已入目录" : id.length > 100 ? "超过 100 字符" : "选择"
+      button.onclick = () => fillModel(null, id)
+      row.append(name, button)
+      rows.append(row)
+    }
+    if (!rows.childElementCount)
+      rows.append(models.length ? "没有匹配的模型，请更换关键词。" : "上游未返回模型，可手动录入。")
+    list.replaceChildren(rows)
+  }
+  search.oninput = showModels
+  function fillModel(existing, remote) {
+    if (
+      (editing || item.remote.value || item.name.value || item.price.value !== "1") &&
+      !confirm("放弃当前模型表单的修改？")
+    )
+      return
+    editing = existing
+    model.reset()
+    item.name.setCustomValidity("")
+    item.name.readOnly = !!existing
+    item.provider.value = existing?.provider || choose.value
+    item.remote.value = existing?.remote || remote || ""
+    item.enabled.value = existing && !existing.enabled ? "停用" : "启用"
+    item.price.value = existing?.price ?? 1
+    const base =
+      remote
+        ?.replace(/[^\w.-]+/g, "-")
+        .replace(/^-+|-+$/g, "")
+        .slice(0, 100) || "model"
+    let alias = base
+    for (let i = 2; known.has(alias); i++) {
+      const suffix = "-" + i
+      alias = base.slice(0, 100 - suffix.length) + suffix
+    }
+    item.name.value = existing?.name || (remote ? alias : "")
+    $("#save-model").textContent = existing ? "保存修改" : "保存模型"
+    $("#cancel-edit").hidden = !existing
+    model.scrollIntoView({ block: "nearest" })
+    if (existing) item.remote.focus()
+    else item.name.focus()
+  }
+  $("#cancel-edit").onclick = () => fillModel(null)
+  item.name.oninput = () => item.name.setCustomValidity("")
+  item.provider.onchange = () => {
+    choose.value = item.provider.value
+    if (!selectProvider()) item.provider.value = editing?.provider || previous
+  }
+  $("#empty-catalog").hidden = !!s.catalog.length
+  $("#catalog .scroll").hidden = !s.catalog.length
+  for (const x of s.catalog) {
+    const row = $("#catalog tbody").insertRow()
+    for (const text of [x.name, x.provider, x.remote, x.price]) row.insertCell().textContent = text
+    const tag = document.createElement("span")
+    tag.className = x.enabled ? "good" : "off"
+    tag.textContent = x.enabled ? "启用" : "停用"
+    row.insertCell().append(tag)
+    const button = document.createElement("button")
+    button.className = "soft"
+    button.textContent = "编辑"
+    button.onclick = () => fillModel(x)
+    row.insertCell().append(button)
+  }
+  function save(e) {
+    e.preventDefault()
+    e.stopPropagation()
+    const form = e.target
+    const button = form.querySelector("button:not([type=button])")
+    if (form === model) {
+      const data = Object.fromEntries(new FormData(model))
+      if (!editing && known.has(data.name.trim())) {
+        item.name.setCustomValidity("别名已存在，请更换别名或在目录中点击编辑。")
+        return item.name.reportValidity()
+      }
+      if (editing && !confirm("确认修改「" + editing.name + "」？路由、单价和状态会应用到所有已授权工作区。")) return
+      if (dirty && !confirm("保存模型后将丢弃尚未保存的供应商配置，继续吗？")) return
+      return submit(button, "保存模型", { ...data, editing: editing ? "1" : "0" })
+    }
+    const name = fields.name.value.trim()
+    if (!saved() && s.providers.some((x) => x.name === name))
+      fields.name.setCustomValidity("名称已存在，请从上方选择该供应商进行编辑。")
+    if (!fields.name.reportValidity()) return
+    if (form === connection && !validConnection()) return
+    if (saved() && !confirm("确认修改「" + name + "」的连接配置？所有使用该供应商的模型都会受影响。")) return
+    if (
+      form === slot &&
+      (fields.key.value || fields.url.value !== (saved()?.url || "")) &&
+      !confirm("仅保存环境变量代号，将舍弃上方输入的地址和密钥。继续吗？")
+    )
+      return
+    if ((editing || item.remote.value || item.name.value) && !confirm("保存供应商后会清空当前模型表单，继续吗？"))
+      return
+    const params =
+      form === slot
+        ? { name, slot: slot.elements.slot.value.trim(), enabled: fields.enabled.value }
+        : {
+            name,
+            url: fields.url.value.trim(),
+            key: fields.key.value,
+            enabled: fields.enabled.value,
+            editing: saved() ? "1" : "0",
+          }
+    return submit(button, "保存供应商", params)
+  }
+  connection.onsubmit = slot.onsubmit = model.onsubmit = save
+  if (selected && s.providers.some((x) => x.name === selected)) choose.value = selected
+  selectProvider()
+}
+
 function go(next) {
   tab = next
   page = 1
@@ -367,7 +629,8 @@ async function submit(button, action, params) {
       $("dialog code").textContent = result.token
       $("dialog").showModal()
     } else toast(action + "成功")
-    await refresh()
+    if (action === "保存供应商") $("#provider-form").elements.key.value = ""
+    await refresh(action === "保存供应商" ? params.name : action === "保存模型" ? params.provider : undefined)
   } catch (e) {
     toast(e.message)
   } finally {

@@ -21,6 +21,10 @@ create table if not exists client_passes(
 create index if not exists passes_session on client_passes(session);
 create table if not exists keys(id integer primary key,space integer references spaces,email text references users,name text,prefix text,hash text unique,revoked integer default 0);
 create table if not exists providers(name text primary key,slot text,enabled integer);
+create table if not exists provider_credentials(
+ name text primary key references providers(name) on delete cascade,
+ url text not null, sealed text not null
+);
 create table if not exists models(name text primary key,provider text references providers,remote text,price integer,enabled integer);
 create table if not exists grants(space integer references spaces,model text references models,primary key(space,model));
 create table if not exists plans(name text primary key,days integer,quota integer);
@@ -47,25 +51,6 @@ export function secret() {
 }
 export function hash(s: string) {
   return new Bun.CryptoHasher("sha256").update(s).digest("hex")
-}
-export function endpoint(slot: string) {
-  if (!/^[A-Z0-9_]{1,40}$/.test(slot)) fail(400, "供应商代号格式错误")
-  const url = Bun.env["UPSTREAM_" + slot + "_URL"]
-  const key = Bun.env["UPSTREAM_" + slot + "_KEY"]
-  if (!url || !key || !URL.canParse(url)) fail(503, "请检查供应商环境变量")
-  const base = new URL(url)
-  if (
-    base.username ||
-    base.password ||
-    base.search ||
-    base.hash ||
-    !(
-      base.protocol === "https:" ||
-      (base.protocol === "http:" && ["127.0.0.1", "localhost", "[::1]"].includes(base.hostname))
-    )
-  )
-    fail(400, "请使用 HTTPS 或本机模拟地址")
-  return { url: url.replace(/\/+$/, "") + "/chat/completions", key }
 }
 export function log(space: number, email: string, action: string, target: string) {
   run("insert into audit(space,email,action,target,time) values(?,?,?,?,?)", space, email, action, target, Date.now())
