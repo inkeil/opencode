@@ -14,7 +14,7 @@ Windows x64 可使用[便携版服务端](portable/windows/README.md)。解压�
 
 | 部署方式 | 迁入 PostgreSQL | 迁回 SQLite |
 | --- | --- | --- |
-| [Docker Compose](deploy/README.md) | 在 deploy 目录运行 `prism.cmd postgres` 或 `./prism.sh postgres`，自动准备 PostgreSQL | `prism.cmd sqlite` 或 `./prism.sh sqlite` |
+| [Docker Compose](deploy/README.md) | 在 deploy 目录运行 `prism.cmd postgres` 或 `sh prism.sh postgres`，自动准备 PostgreSQL | `prism.cmd sqlite` 或 `sh prism.sh sqlite` |
 | [Windows 便携版](portable/windows/README.md) | 停服，双击 `Use-PostgreSQL.cmd`，首次输入已有数据库连接串 | 停服，双击 `Use-SQLite.cmd` |
 | Bun 源码 | `bun --no-env-file migrate.ts postgres` | `bun --no-env-file migrate.ts sqlite` |
 

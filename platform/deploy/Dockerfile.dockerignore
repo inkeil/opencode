@@ -1,0 +1,22 @@
+# Build context is platform/. Nothing else, including the client or local data, can enter the image.
+**
+!database.ts
+!schema.ts
+!migrate.ts
+!store.ts
+!server.ts
+!provider.ts
+!catalog.ts
+!directory.ts
+!billing.ts
+!gateway.ts
+!device.ts
+!app.js
+!catalog.js
+!directory.js
+!billing.js
+!style.css
+!catalog.css
+!directory.css
+!billing.css
+!index.html

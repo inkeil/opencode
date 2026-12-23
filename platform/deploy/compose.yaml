@@ -1,0 +1,69 @@
+name: prism-local
+
+x-app: &app
+  image: ${COMPOSE_PROJECT_NAME:-prism-local}-app:local
+  user: bun
+  environment:
+    PLATFORM_DB: /data/platform.sqlite
+    PLATFORM_POSTGRES_URL_FILE: /run/prism/postgres.url
+    PLATFORM_CONTAINER: "1"
+    PLATFORM_ORIGIN: http://127.0.0.1:${PRISM_PORT:-8787}
+    PORT: "8787"
+  security_opt: ["no-new-privileges:true"]
+  cap_drop: [ALL]
+
+services:
+  server:
+    <<: *app
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    ports: ["127.0.0.1:${PRISM_PORT:-8787}:8787"]
+    networks: [default, database]
+    volumes:
+      - data:/data
+      - pg_config:/run/prism:ro
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "bun", "--no-env-file", "-e", "if (!(await fetch('http://127.0.0.1:8787/')).ok) process.exit(1)"]
+      interval: 5s
+      timeout: 4s
+      retries: 12
+
+  tools:
+    <<: *app
+    profiles: [tools]
+    networks: [database]
+    volumes:
+      - data:/data
+      - pg_config:/run/prism
+      - ./manage.ts:/app/deploy/manage.ts:ro
+    logging:
+      driver: "none"
+
+  postgres:
+    image: postgres:17-alpine
+    profiles: [postgres]
+    networks: [database]
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: prism
+      POSTGRES_DB: prism
+      POSTGRES_PASSWORD_FILE: /run/prism/postgres.password
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+      - pg_config:/run/prism:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -q -h 127.0.0.1 -U prism -d prism"]
+      interval: 3s
+      timeout: 4s
+      retries: 20
+
+volumes:
+  data:
+  pg_config:
+  pg_data:
+
+networks:
+  database:
+    internal: true

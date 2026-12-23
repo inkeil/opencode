@@ -1,0 +1,77 @@
+# 棱镜 Docker 部署
+
+在 Linux 使用 Docker Engine 和 Compose v2，在 Windows 使用 Docker Desktop 的 Linux 容器模式。需要支持 `docker compose up --wait` 的版本。运行目录为仓库中的 `platform/deploy`，请保留上级 `platform` 的服务源码。首次构建会使用 `oven/bun:1.4.4-slim`。切换 PostgreSQL 时还需要 `postgres:17-alpine`。
+
+## 第一次启动
+
+Windows 可双击 `prism.cmd`。也可以在 PowerShell 运行以下命令。
+
+```powershell
+cd platform\deploy
+.\prism.cmd start
+```
+
+Linux 在仓库根目录执行以下命令。
+
+```sh
+cd platform/deploy
+sh prism.sh start
+```
+
+打开 [本机控制台](http://127.0.0.1:8787)。首次空库会产生管理员 `admin@prism.local` 和随机密码。密码只在当前终端显示一次。请立即保存，登录后在「个人设置」修改密码。不要把首次启动输出转发到日志、聊天或自动化系统。初始管理员由短生命周期的工具容器创建，工具容器已关闭日志记录，服务容器不会收到这个明文密码。已有数据再次启动时不会重置密码。
+
+默认引擎是 SQLite。宿主机只在 `127.0.0.1` 发布控制台与 API 端口。配置供应商时，容器中的 `127.0.0.1` 指向容器自身。外部供应商请使用可从容器访问的 HTTPS 基础地址。
+
+## 日常操作
+
+执行位置始终为 `platform/deploy`。项目名和端口要与第一次启动一致。脚本会调用 Compose 构建本地镜像并检查服务状态。日常部署请使用脚本以完成初始化并按需启动数据库。
+
+| 目标 | Windows PowerShell | Linux |
+| --- | --- | --- |
+| 启动或更新服务 | `.\prism.cmd start` | `sh prism.sh start` |
+| 查看当前引擎和容器 | `.\prism.cmd status` | `sh prism.sh status` |
+| 迁移到 PostgreSQL | `.\prism.cmd postgres` | `sh prism.sh postgres` |
+| 迁回 SQLite | `.\prism.cmd sqlite` | `sh prism.sh sqlite` |
+| 生成可移植备份 | `.\prism.cmd backup` | `sh prism.sh backup` |
+| 停止服务，保留数据 | `.\prism.cmd stop` | `sh prism.sh stop` |
+
+### 切换数据库
+
+先暂停新请求和后台修改，等账单中的预占请求完成。建议先运行一次 `backup`。不要同时运行多个管理命令。切换和备份会短暂停止服务，结束后重新启动。如果仍有预占，迁移会中止并尝试恢复服务。等旧服务完成结算后重试。
+
+选择 `postgres` 时会自动生成随机数据库密码和连接文件，启动私有网络中的 PostgreSQL 17 并等待就绪。它没有宿主机端口。服务读取 `/run/prism/postgres.url`，PostgreSQL 读取 `/run/prism/postgres.password`。切换使用 `migrate.ts` 在独立目标中复制并逐表校验，完成后才更新引擎选择文件。切回 SQLite 后会停止 PostgreSQL 容器，保留原卷。重复选择当前引擎不会重复复制数据。
+
+若命令异常终止，先用 `status` 确认引擎，再用 `start` 恢复服务。若引擎已切换但健康检查超时，检查 `docker compose logs --tail 60 server`。不要手动修改引擎选择文件、覆盖旧数据库或删除卷。
+
+### 数据和备份
+
+项目隔离三个命名卷。默认项目名为 `prism-local`。
+
+| 卷 | 用途 |
+| --- | --- |
+| `data` | SQLite 文件、数据库选择文件、供应商主密钥 `/data/platform.sqlite.key` 和卷内备份 |
+| `pg_config` | 随机 PostgreSQL 密码和连接文件 |
+| `pg_data` | PostgreSQL 数据及迁移创建的数据库结构 |
+
+不要使用 `docker compose down -v` 清理日常部署。即使启用 PostgreSQL，仍须保留 `data` 和 `pg_config`。每次切换会保留旧副本，请留足磁盘空间。
+
+`backup` 为任一引擎生成一致的 SQLite 副本，移除登录会话与客户端临时通行凭据，保留个人 API 密钥记录、模型授权和历史账单。备份先写入数据卷的 `/data/backups/<编号>/`，随后复制到宿主机的 `platform/deploy/backups/<编号>/`。Windows 导出目录须位于本机 NTFS 固定盘。若宿主机复制失败，卷内备份仍保留。可以用 `docker compose cp server:/data/backups/<编号> <新的私有目录>` 另行取回。
+
+**每份备份中的 `platform.sqlite` 和 `platform.sqlite.key` 必须配套保管。** 其中的主密钥可以解密托管供应商凭据。备份应另存到受保护的位置，避免随仓库、构建上下文或安装包分发。恢复到 Windows 便携版时，先停止服务，将同一快照的这两个文件放入新安装的空 `data` 目录，再启动并重新登录。环境变量供应商需要单独配置。
+
+## 与现有实例并行测试
+
+在同一终端中设置唯一的项目名和空闲端口，再运行以上命令。两个实例将使用不同的卷、网络和应用镜像。无需设置 `PLATFORM_DATABASE`、连接串、管理员密码或手动创建 PostgreSQL 数据库。
+
+```powershell
+$env:COMPOSE_PROJECT_NAME = 'prism-test-01'
+$env:PRISM_PORT = '18987'
+.\prism.cmd start
+```
+
+```sh
+export COMPOSE_PROJECT_NAME=prism-test-01 PRISM_PORT=18987
+sh prism.sh start
+```
+
+此时访问 [测试控制台](http://127.0.0.1:18987)。用同一项目名执行 `postgres`、`backup`、`sqlite`、`stop` 即可独立测试切换与备份。
