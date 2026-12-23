@@ -87,7 +87,7 @@ export function connection(name: string): Credentials {
 
 export function providers() {
   return rows<Provider>(
-    "select p.name,p.slot,p.enabled,c.url from providers p left join provider_credentials c using(name) order by p.name",
+    "select p.name,p.slot,p.enabled,c.url,(select count(*) from models where provider=p.name) modelCount from providers p left join provider_credentials c using(name) order by p.name",
   ).map((p) => {
     if (p.url !== null) return { ...p, managed: true, configured: true }
     try {

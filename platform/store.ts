@@ -27,12 +27,25 @@ create table if not exists provider_credentials(
 );
 create table if not exists models(name text primary key,provider text references providers,remote text,price integer,enabled integer);
 create table if not exists grants(space integer references spaces,model text references models,primary key(space,model));
+create index if not exists models_provider on models(provider);
+create index if not exists grants_model on grants(model);
 create table if not exists plans(name text primary key,days integer,quota integer);
 create table if not exists ledger(id integer primary key,space integer references spaces,email text,ref text,route text,model text,amount integer,state text,tokens integer,closed integer,time integer,unique(space,ref));
 create index if not exists charges on ledger(space,state,time);
 create table if not exists audit(id integer primary key,space integer,email text,action text,target text,time integer);
 create index if not exists events on audit(space,id);
 `)
+// Migrate existing single-file installations in place. Keep revoked key IDs for ledger references.
+db.transaction(() => {
+  for (const [table, column, type] of [
+    ["users", "status", "text not null default '正常'"],
+    ["spaces", "status", "text not null default '正常'"],
+    ["keys", "hidden", "integer not null default 0"],
+  ] as const) {
+    if (!rows("select 1 from pragma_table_info(?) where name=?", table, column).length)
+      db.exec("alter table " + table + " add column " + column + " " + type)
+  }
+}).immediate()
 type Param = string | number
 export function rows<T = Record<string, Param>>(sql: string, ...args: Param[]) {
   return db.query<T, Param[]>(sql).all(...args)

@@ -36,7 +36,9 @@ function completion(input: Chat) {
   const output = title ? 4 : 32
   const usage = { prompt_tokens: 16, completion_tokens: output, total_tokens: 16 + output }
   if (!input.stream) {
-    const message = tool ? { role: "assistant", content: null, tool_calls: [call] } : { role: "assistant", content: text }
+    const message = tool
+      ? { role: "assistant", content: null, tool_calls: [call] }
+      : { role: "assistant", content: text }
     return Response.json({ ...base, object: "chat.completion", choices: [{ index: 0, message, finish_reason }], usage })
   }
   const deltas = tool
@@ -91,16 +93,18 @@ if (import.meta.main && Bun.argv[2] === "--demo-host" && process.send) {
   const password = crypto.randomUUID()
   const digest = await Bun.password.hash(password)
   db.transaction(() => {
-    run("insert into users values(?,?,1) on conflict(email) do update set password=excluded.password", email, digest)
+    run(
+      "insert into users(email,password,root) values(?,?,1) on conflict(email) do update set password=excluded.password",
+      email,
+      digest,
+    )
     if (rows("select id from spaces limit 1").length) return
     const now = Date.now()
     const expires = now + 3650 * 86400000
     run("insert into plans values('本机体验',3650,100000)")
     const id = Number(
-      run(
-        "insert into spaces(name,plan,expires,quota,balance) values('本机演示','本机体验',?,100000,100000)",
-        expires,
-      ).lastInsertRowid,
+      run("insert into spaces(name,plan,expires,quota,balance) values('本机演示','本机体验',?,100000,100000)", expires)
+        .lastInsertRowid,
     )
     run("insert into members(space,email,role) values(?,?,'管理员')", id, email)
     run("insert into providers values('本机模拟','DEMO',1)")

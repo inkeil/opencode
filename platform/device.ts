@@ -6,7 +6,7 @@ export const deviceAction = db.transaction((req: Request, action: string, data: 
   // The prefix is outside the digest, so this session can never match a console cookie.
   const sid = "client:" + hash(token)
   const account = rows<{ email: string; expires: number }>(
-    "select email,expires from sessions where hash=? and expires>?",
+    "select email,expires from sessions join users using(email) where status='正常' and hash=? and expires>?",
     sid,
     Date.now(),
   )[0]
@@ -22,7 +22,7 @@ export const deviceAction = db.transaction((req: Request, action: string, data: 
     return json({})
   }
   const spaces = rows<{ id: number; name: string; role: string }>(
-    `select s.id,s.name,m.role from spaces s join members m on s.id=m.space where m.email=? order by s.id`,
+    `select s.id,s.name,m.role from spaces s join members m on s.id=m.space where s.status='正常' and m.email=? order by s.id`,
     account.email,
   )
   const active = data.space === undefined ? spaces[0] : spaces.find((x) => x.id === data.space)

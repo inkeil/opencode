@@ -1,14 +1,21 @@
 import { db, rows, run, month, hash, secret, fail, log } from "./store"
-import { discover, providers, saveProvider } from "./provider"
+import { discover, providers } from "./provider"
+import { catalogAction } from "./catalog"
+import { directory, directoryAction } from "./directory"
+import { billingAction, billingView } from "./billing"
 import { gateway } from "./gateway"
 import { deviceAction } from "./device"
 
 const origin = new URL(Bun.env.PLATFORM_ORIGIN || "http://127.0.0.1:8787")
 const secure = origin.protocol === "https:"
 if (!secure && !["localhost", "127.0.0.1"].includes(origin.hostname)) throw Error("外部访问需要 HTTPS")
-const cookie = secure ? "__Host-agent" : "agent"
+// Local installations on different ports share the same browser cookie jar.
+const cookie = secure ? "__Host-agent" : origin.port === "8787" ? "agent" : "agent-" + origin.port
 const validEmail = (email: string) =>
-  email.length <= 100 && /^[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*$/.test(email)
+  email.length <= 100 &&
+  /^[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*$/.test(
+    email,
+  )
 const admin = Bun.env.ADMIN_EMAIL?.trim().toLowerCase()
 if (!rows("select email from users where root=1").length) {
   if (
@@ -19,7 +26,7 @@ if (!rows("select email from users where root=1").length) {
     Bun.env.ADMIN_PASSWORD.length > 256
   )
     throw Error("首次运行请设置有效的 ADMIN_EMAIL 和 12 至 256 位 ADMIN_PASSWORD")
-  run("insert into users values(?,?,1)", admin, await Bun.password.hash(Bun.env.ADMIN_PASSWORD))
+  run("insert into users(email,password,root) values(?,?,1)", admin, await Bun.password.hash(Bun.env.ADMIN_PASSWORD))
 }
 const attempts = new Map<string, number>()
 setInterval(() => attempts.clear(), 60000).unref()
@@ -68,7 +75,7 @@ async function consoleApi(req: Request, ip: string, client = false) {
       attempts.set(k, n)
       if (n > 20) fail(429, "尝试次数过多，请稍后重试")
     }
-    const account = rows<{ password: string }>("select password from users where email=?", email)[0]
+    const account = rows<{ password: string }>("select password from users where status='正常' and email=?", email)[0]
     if (
       !account ||
       typeof data.password !== "string" ||
@@ -76,7 +83,7 @@ async function consoleApi(req: Request, ip: string, client = false) {
       !(await Bun.password.verify(data.password, account.password))
     )
       fail(401, "邮箱或密码错误")
-    if (!rows("select 1 from users where email=? and password=?", email, account.password).length)
+    if (!rows("select 1 from users where email=? and status='正常' and password=?", email, account.password).length)
       fail(401, "密码已修改")
     const token = secret()
     const expires = Date.now() + 43200000
@@ -90,12 +97,14 @@ async function consoleApi(req: Request, ip: string, client = false) {
     return reply({}, token)
   }
   if (action === "退出") {
+    const session = rows<{ email: string }>("select email from sessions where hash=?", sid)[0]
+    if (session) log(0, session.email, action, "控制台")
     run("delete from sessions where hash=?", sid)
     return reply({}, "")
   }
   function current() {
     const user = rows<User>(
-      "select u.email,u.root from sessions s join users u using(email) where hash=? and expires>?",
+      "select u.email,u.root from sessions s join users u using(email) where u.status='正常' and hash=? and expires>?",
       sid,
       Date.now(),
     )[0]
@@ -115,13 +124,14 @@ async function consoleApi(req: Request, ip: string, client = false) {
       fail(400, "密码应为 12–256 位")
     return Bun.password.hash(data.password)
   }
-  const digest = action === "修改密码" || (action === "创建账号" && actor.root) ? await password() : ""
+  const digest =
+    action === "修改密码" || (["创建账号", "重置密码"].includes(action) && actor.root) ? await password() : ""
   return db
     .transaction(() => {
       const user = current()
       const email = user.email
       const spaces = rows<{ id: number; name: string; role: string }>(
-        `select s.id,s.name,case when ? then '平台管理员' else m.role end role from spaces s left join members m on m.space=s.id and m.email=? where ? or m.email is not null order by s.id`,
+        `select s.id,s.name,case when ? then '平台管理员' else m.role end role from spaces s left join members m on m.space=s.id and m.email=? where s.status='正常' and (? or m.email is not null) order by s.id`,
         user.root,
         email,
         user.root,
@@ -134,8 +144,6 @@ async function consoleApi(req: Request, ip: string, client = false) {
         if (!user.root) fail(403, "需要平台管理员权限")
       }
       if (action === "读取") {
-        const filter = typeof data.filter === "string" ? data.filter.slice(0, 100) : ""
-        const page = data.page ? count("page", 1000000) : 1
         return reply({
           user,
           spaces,
@@ -156,10 +164,10 @@ async function consoleApi(req: Request, ip: string, client = false) {
           )[0].spent,
           reset: new Date(month()).setUTCMonth(new Date(month()).getUTCMonth() + 1),
           members: manager
-            ? rows("select email,role,root from members join users using(email) where space=?", space)
+            ? rows("select email,role,root,status from members join users using(email) where space=?", space)
             : [],
           keys: rows(
-            "select id,name,prefix,email,revoked from keys where space=? and (? or email=?) order by id desc",
+            "select id,name,prefix,email,revoked from keys where hidden=0 and space=? and (? or email=?) order by id desc",
             space,
             +manager,
             email,
@@ -169,29 +177,20 @@ async function consoleApi(req: Request, ip: string, client = false) {
             space,
             user.root,
           ),
-          ledger: rows(
-            "select id,space,email,ref,model,amount,state,tokens,time,closed,case when ? then route end route from ledger where space=? and (? or email=?) order by id desc limit 50 offset ?",
-            user.root,
-            space,
-            +manager,
+          sessions: rows(
+            "select hash=? currentSession,case when hash like 'client:%' then 'OpenCode 客户端' else '控制台' end kind,expires from sessions where email=? and expires>? order by expires desc",
+            sid,
             email,
-            (page - 1) * 50,
+            Date.now(),
           ),
-          audit: manager
-            ? rows(
-                "select * from audit where (space=? or (? and space=0)) and instr(email||action||target,?)>0 order by id desc limit 50 offset ?",
-                space,
-                user.root,
-                filter,
-                (page - 1) * 50,
-              )
-            : [],
+          ...billingView(data, user, space, manager),
           ...(user.root
             ? {
                 providers: providers(),
-                catalog: rows("select * from models"),
-                plans: rows("select * from plans"),
-                accounts: rows("select email,root from users"),
+                catalog: rows(
+                  "select m.*,(select count(*) from grants g where g.model=m.name) grantCount from models m order by m.name",
+                ),
+                ...directory(),
               }
             : {}),
         })
@@ -219,37 +218,16 @@ async function consoleApi(req: Request, ip: string, client = false) {
         run("insert into members(space,email,role) values(?,?,'管理员')", id, email)
         return done(name, { space: id }, id)
       }
-      if (action === "保存供应商") {
-        root()
-        const name = field("name")
-        saveProvider(name, data)
-        return done(name + " · " + field("enabled"), {}, 0)
+      if (action === "退出其他会话") {
+        const count = run("delete from sessions where email=? and hash<>?", email, sid).changes
+        return done(count + " 个会话", {}, 0)
       }
-      if (action === "保存模型") {
-        root()
-        const name = field("name")
-        if (!/^[\w.-]+$/.test(name)) fail(400, "模型别名仅限英文、数字、点、下划线和短横线")
-        if (data.editing === "0" && rows("select 1 from models where name=?", name).length)
-          fail(409, "模型别名已存在，请选择其他别名或从目录编辑")
-        run(
-          "insert into models values(?,?,?,?,?) on conflict(name) do update set provider=excluded.provider,remote=excluded.remote,price=excluded.price,enabled=excluded.enabled",
-          name,
-          field("provider"),
-          field("remote"),
-          count("price"),
-          +(data.enabled === "启用"),
-        )
-        return done(name + " · " + field("provider") + " " + field("price") + " 点 " + field("enabled"), {}, 0)
-      }
-      if (action === "保存套餐") {
-        root()
-        run(
-          "insert into plans values(?,?,?) on conflict(name) do update set days=excluded.days,quota=excluded.quota",
-          field("name"),
-          count("days", 3650),
-          count("quota"),
-        )
-        return done(field("name") + " " + field("days") + " 天 " + field("quota") + " 次", {}, 0)
+      if (user.root) {
+        const result =
+          directoryAction(action, data, email, digest) ??
+          catalogAction(action, data, email) ??
+          billingAction(action, data, space, email)
+        if (result) return reply(result)
       }
       if (!active) fail(400, "请先创建工作区")
       if (action === "生成密钥") {
@@ -265,18 +243,25 @@ async function consoleApi(req: Request, ip: string, client = false) {
         )
         return done(prefix, { token })
       }
-      if (action === "撤销密钥") {
-        if (
-          !run(
-            "update keys set revoked=1 where space=? and id=? and revoked=0 and (? or email=?)",
-            space,
-            count("id"),
-            +manager,
-            email,
-          ).changes
-        )
-          fail(403, "密钥不可用")
-        return done("#" + field("id"))
+      if (["撤销密钥", "重命名密钥", "删除密钥"].includes(action)) {
+        const id = count("id")
+        const key = rows(
+          "select revoked from keys where space=? and id=? and hidden=0 and (? or email=?)",
+          space,
+          id,
+          +manager,
+          email,
+        )[0]
+        if (!key) fail(403, "密钥不可用")
+        if (action === "删除密钥") {
+          if (!key.revoked) fail(409, "请先撤销密钥")
+          run("update keys set hidden=1 where id=?", id)
+        } else {
+          if (key.revoked) fail(409, "密钥已撤销")
+          if (action === "撤销密钥") run("update keys set revoked=1 where id=?", id)
+          else run("update keys set name=? where id=?", field("name"), id)
+        }
+        return done("#" + id)
       }
       if (!manager) fail(403, "需要工作区管理员权限")
       if (action === "成员预算" || action === "工作区预算") {
@@ -314,6 +299,9 @@ async function consoleApi(req: Request, ip: string, client = false) {
           run("update keys set revoked=1 where space=? and email=?", space, target)
           return done(target)
         }
+        if (!rows("select 1 from users where email=? and status='正常'", target).length) fail(409, "请先恢复账号")
+        if (data.editing === "0" && member) fail(409, "该账号已是成员，请从列表调整角色")
+        if (data.editing === "1" && !member) fail(409, "成员已被移除，请刷新")
         if (data.role !== "管理员" && data.role !== "成员") fail(400, "无效的工作区角色")
         run(
           `insert into members(space,email,role,budget)
@@ -337,45 +325,6 @@ async function consoleApi(req: Request, ip: string, client = false) {
         )
         return done(field("model"))
       }
-      if (action === "开通套餐") {
-        const plan = rows<{ days: number; quota: number; name: string }>(
-          "select * from plans where name=?",
-          field("name"),
-        )[0]
-        if (!plan) fail(400, "套餐不存在")
-        if (rows("select id from ledger where space=? and state='预占'", space).length) fail(409, "尚有请求处理中")
-        run(
-          "update spaces set plan=?,expires=?,quota=?,used=0 where id=?",
-          plan.name,
-          Date.now() + plan.days * 86400000,
-          plan.quota,
-          space,
-        )
-        return done(plan.name + " " + plan.days + " 天 " + plan.quota + " 次")
-      }
-      if (action === "手动充值") {
-        const amount = count("amount")
-        const ref = "R-" + field("ref")
-        run(
-          "insert into ledger(space,email,ref,amount,state,time) values(?,?,?,?,'充值',?)",
-          space,
-          email,
-          ref,
-          amount,
-          Date.now(),
-        )
-        // Keep room to refund every outstanding reservation, including after a restart.
-        const credited = run(
-          `update spaces set balance=balance+? where id=? and balance+? <= 9000000000000 +
-           (select coalesce(sum(amount),0) from ledger where space=? and state='预占')`,
-          amount,
-          space,
-          amount,
-          space,
-        )
-        if (!credited.changes) fail(409, "充值后余额与预占点数之和超出上限")
-        return done(ref + " +" + amount)
-      }
       fail(404, "操作不存在")
     })
     .immediate()
@@ -393,7 +342,19 @@ export const server = Bun.serve({
     if (path === "/api/experimental/client/action")
       return consoleApi(req, server.requestIP(req)?.address || "local", true)
     if (path === "/api/experimental/console/action") return consoleApi(req, server.requestIP(req)?.address || "local")
-    if (["/", "/app.js", "/style.css"].includes(path))
+    if (
+      [
+        "/",
+        "/app.js",
+        "/style.css",
+        "/directory.js",
+        "/billing.js",
+        "/catalog.js",
+        "/directory.css",
+        "/billing.css",
+        "/catalog.css",
+      ].includes(path)
+    )
       return new Response(Bun.file(import.meta.dir + (path === "/" ? "/index.html" : path)), {
         headers: {
           "Content-Security-Policy": "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",

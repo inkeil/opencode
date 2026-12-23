@@ -23,7 +23,9 @@ $login = Join-Path $PSScriptRoot 'Login.cs'
 $xaml = Join-Path $PSScriptRoot 'Login.xaml'
 $setup = Join-Path $PSScriptRoot 'setup.nsi'
 $sources = @(
-    'server.ts', 'store.ts', 'gateway.ts', 'provider.ts', 'device.ts', 'style.css', 'index.html', 'app.js'
+    'server.ts', 'store.ts', 'gateway.ts', 'provider.ts',
+    'catalog.ts', 'billing.ts', 'directory.ts', 'catalog.js', 'billing.js', 'directory.js', 'catalog.css', 'billing.css', 'directory.css',
+    'device.ts', 'style.css', 'index.html', 'app.js'
     'client\account.ts', 'client\opencode.ts'
     'client\native\main.ts', 'client\native\demo.ts'
     'client\native\rune\init.js', 'client\native\rune\plugin.toml'

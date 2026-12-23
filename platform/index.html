@@ -4,6 +4,9 @@
   <meta name="viewport" content="width=device-width,initial-scale=1" />
   <title>棱镜 · Agent 控制台</title>
   <link rel="stylesheet" href="/style.css" />
+  <link rel="stylesheet" href="/catalog.css" />
+  <link rel="stylesheet" href="/billing.css" />
+  <link rel="stylesheet" href="/directory.css" />
   <body>
     <div id="app"></div>
     <dialog>
@@ -12,7 +15,11 @@
       <code></code>
       <footer><button id="copy">复制密钥</button><button class="soft" id="close">已保存，关闭</button></footer>
     </dialog>
-    <output hidden></output>
+    <dialog id="action-dialog" aria-labelledby="action-title" aria-describedby="action-body"></dialog>
+    <output role="status" hidden></output>
+    <script src="/catalog.js"></script>
+    <script src="/directory.js"></script>
+    <script src="/billing.js"></script>
     <script src="/app.js"></script>
   </body>
 </html>

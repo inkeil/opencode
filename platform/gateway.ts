@@ -8,7 +8,7 @@ function authorize(req: Request) {
       `select p.id,p.space,p.email,s.expires from client_passes p
       join sessions u on u.hash=p.session and u.email=p.email
       join members m on m.space=p.space and m.email=p.email
-      join spaces s on s.id=p.space where p.hash=? and u.expires>?`,
+      join spaces s on s.id=p.space join users a on a.email=p.email where a.status='正常' and s.status='正常' and p.hash=? and u.expires>?`,
       hash(pass),
       Date.now(),
     )[0]
@@ -21,7 +21,7 @@ function authorize(req: Request) {
     token &&
     rows<{ id: number; space: number; email: string; expires: number }>(
       `select k.id,k.space,k.email,s.expires from keys k join members m using(space,email)
- join spaces s on s.id=k.space where k.hash=? and k.revoked=0`,
+ join spaces s on s.id=k.space join users a on a.email=k.email where a.status='正常' and s.status='正常' and k.hash=? and k.revoked=0`,
       hash(token),
     )[0]
   if (!key) fail(401, "无效或已撤销的密钥")
@@ -56,7 +56,8 @@ function reserve(req: Request, name: string) {
     key.space,
     key.email,
   )[0]
-  if (limits.workspace && limits.total + model.price > limits.workspace) fail(429, "工作区月预算不足", "insufficient_quota")
+  if (limits.workspace && limits.total + model.price > limits.workspace)
+    fail(429, "工作区月预算不足", "insufficient_quota")
   if (limits.personal && limits.spent + model.price > limits.personal) fail(429, "成员月预算不足", "insufficient_quota")
   if (
     !run(
