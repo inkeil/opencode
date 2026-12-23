@@ -2,6 +2,12 @@
 
 独立进程，使用 Bun 1.4.4、TypeScript 和内置 SQLite。控制台和 OpenAI 兼容网关共用一个端口。运行时无需安装 npm 依赖，也无需编译父仓库。上游同步见 [UPSTREAM.md](UPSTREAM.md)。
 
+## Windows 便携版
+
+Windows x64 可使用[便携版服务端](portable/windows/README.md)。解压到个人可写的 NTFS 目录后双击 `Start.cmd`，默认使用 <http://127.0.0.1:8788>。首次启动在窗口内显示管理员账号和随机密码。运行时已随包提供，无需 Docker。便携版仅供本机使用，关闭服务窗口会停止服务。
+
+迁移前等待调用完成，停止服务，双击 `Backup.cmd`。将新程序解压到空目录，把备份复制为程序旁的 `data` 文件夹，其中须包含 `platform.sqlite` 和同一快照的 `platform.sqlite.key`。不要把含数据和密钥的目录作为安装包分发。
+
 ## 本地启动
 
 在仓库根目录执行以下 Bash 命令。供应商和模型可以在启动后通过浏览器添加。
