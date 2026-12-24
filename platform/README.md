@@ -2,6 +2,21 @@
 
 独立进程，使用 Bun 1.4.4 和 TypeScript，支持 SQLite 与 PostgreSQL。控制台和 OpenAI 兼容网关共用一个端口。运行时无需安装 npm 依赖，也无需编译父仓库。上游同步见 [UPSTREAM.md](UPSTREAM.md)。
 
+## 控制台与前端开发
+
+平台管理员从「概览」创建工作区，在「供应商与模型」测试连接并导入或手动添加模型，再到「模型访问」授权。在「套餐与充值」开通套餐并分配点数后，成员可使用桌面客户端或个人 API 密钥。工作区管理员可以管理成员、预算和审计。概览按 UTC 展示最近 7 天已结算的调用和消耗，普通成员只查看自己的用量。
+
+前端位于 `platform/console`，使用 React 19、Tailwind CSS 4 和 Vite 7。依赖与上游工作区隔离。修改前端时在该目录使用 Bun 1.4.4 和 Node.js 24，执行以下命令。
+
+```sh
+bun install --frozen-lockfile
+bun run build
+```
+
+将源码和 `platform/web` 下的四个构建文件一起提交。Windows 和 Docker 打包直接使用这些静态资源，不需要在目标机安装 Node.js、访问 CDN 或执行前端编译。不要将其他文件存入构建目录，重建会清空该目录。
+
+热更新开发时请使用独立的测试数据库。按下方源码部署说明启动后端，使用端口 8787，并仅为这个后端进程设置 `PLATFORM_ORIGIN=http://127.0.0.1:5173`。在 console 目录另开终端运行 `bun run dev`，从 <http://127.0.0.1:5173> 登录。Vite 将 /api 转发到后端，页面来源必须匹配。发布版请恢复实际访问地址。
+
 ## Windows 便携版
 
 Windows x64 可使用[便携版服务端](portable/windows/README.md)。解压到个人可写的 NTFS 目录后双击 `Start.cmd`，默认使用 <http://127.0.0.1:8788>。首次启动在窗口内显示管理员账号和随机密码。运行时已随包提供，无需 Docker。便携版仅供本机使用，关闭服务窗口会停止服务。

@@ -1,0 +1,383 @@
+import { useState } from "react"
+import { Mail, LockKeyhole, Eye, EyeOff, ArrowRight, LoaderCircle, Plus, Globe2, Monitor } from "lucide-react"
+import { useConsole } from "./context"
+import { Button, Badge, CopyValue, Modal, Panel, Field, Empty, Notice, Search, date } from "./ui"
+
+function PrismArt() {
+  return (
+    <svg aria-hidden="true" className="w-full max-w-[540px]" viewBox="0 0 520 396" fill="none">
+      <defs>
+        <linearGradient id="glass" x2="0.8" y2="1">
+          <stop stopColor="#8effde" stopOpacity=".85" />
+          <stop offset=".55" stopColor="#2cb09b" stopOpacity=".42" />
+          <stop offset="1" stopColor="#73dffb" stopOpacity=".75" />
+        </linearGradient>
+        <pattern id="dots" width="24" height="24" patternUnits="userSpaceOnUse">
+          <circle cx="1" cy="1" r="1" fill="#caffed" opacity=".23" />
+        </pattern>
+      </defs>
+      <rect width="520" height="396" fill="url(#dots)" />
+      <g opacity=".4" stroke="#9ad6ca" strokeDasharray="4 6">
+        <path d="M28 256 477 50M480 280 20 70M260 11V391M28 176 480 382M484 182 40 382" />
+      </g>
+      {Array.from({ length: 9 }, (_, i) => (
+        <g
+          key={i}
+          transform={"translate(0 " + (i * -15 + 124) + ")"}
+          stroke="#98ffe2"
+          strokeWidth=".9"
+          strokeLinejoin="round"
+        >
+          <path
+            d="m260 35 172 80-172 81-172-81Z"
+            fill="url(#glass)"
+            fillOpacity={i === 8 ? 0.85 : 0.21}
+            strokeOpacity={i === 8 ? 1 : 0.42}
+          />
+          <path d="m88 115 172 81 172-81v9l-172 82-172-82Z" fill="url(#glass)" fillOpacity=".28" strokeOpacity=".4" />
+          <path d="M260 196v10" strokeOpacity=".6" />
+        </g>
+      ))}
+      <path d="M260 71 191 146 260 122 329 146Z" fill="#dafff4" opacity=".9" />
+      <path d="m260 71 69 75-69-24Z" fill="#6dd9b8" />
+      {[
+        [88, 119],
+        [432, 119],
+        [260, 330],
+        [260, 39],
+      ].map(([x, y]) => (
+        <circle key={x + y} cx={x} cy={y} r="3.5" fill="#e4fff9" />
+      ))}
+    </svg>
+  )
+}
+export function Login({ error }) {
+  const { act, busy } = useConsole()
+  const [visible, show] = useState(false)
+  function submit(e) {
+    e.preventDefault()
+    act("登录", Object.fromEntries(new FormData(e.currentTarget)), "")
+  }
+  return (
+    <main className="grid min-h-dvh bg-white md:grid-cols-[46%_1fr]">
+      <div className="artwork hidden flex-col justify-between p-10 text-white md:flex xl:p-16">
+        <div className="flex items-center gap-3 text-xl font-semibold">
+          <img src="/prism.svg" alt="" className="size-9" />
+          棱镜 <span className="text-base font-normal tracking-wider text-emerald-100/75">Prism</span>
+        </div>
+        <div className="flex flex-col items-center py-8">
+          <PrismArt />
+          <div className="mt-5 text-center">
+            <h2 className="text-[26px] font-semibold tracking-tight lg:text-3xl">团队模型工作台</h2>
+            <p className="mt-3 text-[14px] leading-relaxed text-emerald-50/75">集中管理模型接入、成员权限与用量预算</p>
+          </div>
+        </div>
+        <div className="text-xs tracking-wider text-emerald-50/60">OpenCode Prism</div>
+      </div>
+      <div className="flex items-center justify-center p-6">
+        <div className="w-full max-w-[360px]">
+          <div className="mb-10 flex items-center gap-2 text-lg font-semibold md:hidden">
+            <img src="/prism.svg" className="size-8" alt="" />
+            棱镜 Prism
+          </div>
+          <h1 className="text-[28px] font-semibold tracking-tight">登录控制台</h1>
+          <p className="mt-2 mb-8 text-slate-500">使用平台账号进入你的工作区</p>
+          <form onSubmit={submit} className="space-y-5">
+            <Field label="邮箱">
+              <div className="relative">
+                <Mail size={17} className="absolute top-3.5 left-3 text-slate-400" />
+                <input
+                  type="email"
+                  autoComplete="username"
+                  name="email"
+                  className="h-11 pl-10"
+                  required
+                  maxLength={100}
+                  placeholder="请输入账号邮箱"
+                />
+              </div>
+            </Field>
+            <Field label="密码">
+              <div className="relative">
+                <LockKeyhole size={17} className="absolute top-3.5 left-3 text-slate-400" />
+                <input
+                  type={visible ? "text" : "password"}
+                  autoComplete="current-password"
+                  name="password"
+                  className="h-11 px-10"
+                  required
+                  maxLength={256}
+                  placeholder="请输入密码"
+                />
+                <button
+                  type="button"
+                  aria-label={visible ? "隐藏密码" : "显示密码"}
+                  className="icon-btn absolute top-1.5 right-1.5"
+                  onClick={() => show(!visible)}
+                >
+                  {visible ? <EyeOff size={17} /> : <Eye size={17} />}
+                </button>
+              </div>
+            </Field>
+            {error && <Notice tone="red">{error}</Notice>}
+            <Button type="submit" className="mt-1 h-11 w-full text-[15px]" disabled={busy}>
+              {busy ? (
+                <>
+                  <LoaderCircle size={17} className="animate-spin" />
+                  正在登录
+                </>
+              ) : (
+                <>
+                  登录 <ArrowRight size={17} />
+                </>
+              )}
+            </Button>
+          </form>
+          <p className="mt-6 text-center text-[13px] text-slate-500">没有账号或忘记密码？请联系平台管理员</p>
+        </div>
+      </div>
+    </main>
+  )
+}
+
+export function Settings() {
+  const { s, confirm, act, busy } = useConsole()
+  const [show, set] = useState(false),
+    [error, setError] = useState("")
+  async function save(e) {
+    e.preventDefault()
+    const { password, repeat } = Object.fromEntries(new FormData(e.currentTarget))
+    if (password !== repeat) return setError("两次密码不一致，请重新输入")
+    setError("")
+    await act("修改密码", { password })
+  }
+  async function closeOthers() {
+    if (
+      await confirm({
+        title: "退出其他会话",
+        body: "其他浏览器和桌面端都将断开，当前会话和独立 API 密钥仍有效。",
+        confirm: "退出其他会话",
+        danger: true,
+      })
+    )
+      await act("退出其他会话", {}, "已退出其他会话")
+  }
+  return (
+    <div className="space-y-5">
+      <Panel
+        title="账号安全"
+        actions={
+          <Button
+            variant="secondary"
+            onClick={() => {
+              set(true)
+              setError("")
+            }}
+          >
+            <LockKeyhole size={15} />
+            修改密码
+          </Button>
+        }
+      >
+        <div className="flex flex-wrap gap-x-16 gap-y-4 px-5 pb-6">
+          {[
+            ["账号邮箱", s.user.email],
+            ["账号类型", s.user.root ? "平台管理员" : "普通账号"],
+            ...(s.user.root ? [["当前数据库", s.database === "postgres" ? "PostgreSQL" : "SQLite"]] : []),
+          ].map(([k, v]) => (
+            <div key={k}>
+              <div className="mb-1 text-xs text-slate-500">{k}</div>
+              <div className="font-medium wrap-anywhere">{v}</div>
+            </div>
+          ))}
+        </div>
+      </Panel>
+      <Panel
+        title="登录会话"
+        actions={
+          s.sessions.length > 1 && (
+            <Button variant="secondary" onClick={closeOthers}>
+              退出其他会话
+            </Button>
+          )
+        }
+      >
+        {s.sessions.map((x, i) => (
+          <div key={i} className="flex items-center gap-3 border-t border-slate-100 px-5 py-4">
+            {x.kind === "控制台" ? <Globe2 size={18} /> : <Monitor size={18} />}
+            <div className="flex-1">
+              <div>{x.kind}</div>
+              <div className="mt-1 text-xs text-slate-500">{date(x.expires)} 到期</div>
+            </div>
+            <Badge tone={x.currentSession ? "green" : "gray"}>{x.currentSession ? "当前会话" : "有效"}</Badge>
+          </div>
+        ))}
+      </Panel>
+      {show && (
+        <Modal title="修改密码" description="保存后，所有设备都需要重新登录。" onClose={() => set(false)}>
+          <form className="space-y-4" onSubmit={save}>
+            {["password", "repeat"].map((v, i) => (
+              <Field key={v} label={i ? "确认新密码" : "新密码"}>
+                <input
+                  type="password"
+                  name={v}
+                  placeholder="至少 12 位"
+                  minLength={12}
+                  maxLength={256}
+                  autoComplete="new-password"
+                  required
+                />
+              </Field>
+            ))}
+            {error && <Notice tone="red">{error}</Notice>}
+            <div className="modal-actions">
+              <Button variant="secondary" onClick={() => set(false)}>
+                取消
+              </Button>
+              <Button disabled={busy} type="submit">
+                修改并重新登录
+              </Button>
+            </div>
+          </form>
+        </Modal>
+      )}
+    </div>
+  )
+}
+
+export function Keys() {
+  const { s, confirm, act, busy } = useConsole()
+  const [q, search] = useState("")
+  const [draft, set] = useState(null)
+  const [token, show] = useState("")
+  const rows = s.keys.filter((k) =>
+    [k.email, k.name, k.prefix].join(" ").toLowerCase().includes(q.trim().toLowerCase()),
+  )
+  async function save(e) {
+    e.preventDefault()
+    const name = new FormData(e.currentTarget).get("name")
+    if (!name.trim()) return
+    const res = draft.id
+      ? await act("重命名密钥", { name, id: String(draft.id) }, "密钥用途已更新")
+      : await act("生成密钥", { name }, "")
+    if (res) {
+      set(null)
+      show(res.token || "")
+    }
+  }
+  async function remove(k) {
+    const action = k.revoked ? "删除密钥" : "撤销密钥"
+    const text = k.revoked
+      ? "从列表中移除已撤销的密钥，历史账单不受影响。"
+      : "使用此密钥的程序会立即失去访问权限。此操作无法撤回。"
+    if (
+      await confirm({
+        title: action,
+        body: k.email + " · " + k.name + "（" + k.prefix + "…）\n" + text,
+        confirm: action,
+        danger: true,
+      })
+    )
+      await act(action, { id: String(k.id) }, k.revoked ? "密钥已删除" : "密钥已撤销")
+  }
+  return (
+    <div className="space-y-5">
+      <Panel
+        title="密钥管理"
+        description="第三方应用使用 API 密钥调用工作区模型。Prism 客户端可直接用账号登录。"
+        actions={
+          <Button onClick={() => set({})}>
+            <Plus size={16} />
+            生成密钥
+          </Button>
+        }
+      >
+        <Search placeholder="搜索用途、前缀或所属账号" className="mx-5 mb-4 sm:max-w-sm" value={q} onChange={search} />
+        {rows.length ? (
+          <div className="overflow-x-auto">
+            <table className="key-table">
+              <thead>
+                <tr>
+                  {["用途", "密钥前缀", "所属账号", "状态", "操作"].map((t) => (
+                    <th key={t}>{t}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((k) => (
+                  <tr key={k.id}>
+                    <td>{k.name}</td>
+                    <td>
+                      <code>{k.prefix}…</code>
+                    </td>
+                    <td>{k.email}</td>
+                    <td>
+                      <Badge tone={k.revoked ? "gray" : "green"}>{k.revoked ? "已撤销" : "有效"}</Badge>
+                    </td>
+                    <td>
+                      <div className="flex gap-1">
+                        {!k.revoked && (
+                          <Button size="sm" variant="ghost" onClick={() => set(k)}>
+                            重命名
+                          </Button>
+                        )}
+                        <Button className="text-red-700" variant="ghost" size="sm" onClick={() => remove(k)}>
+                          {k.revoked ? "删除" : "撤销"}
+                        </Button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <Empty title={q ? "没有匹配的密钥" : "尚未生成密钥"} />
+        )}
+      </Panel>
+      <Panel title="OpenAI 兼容地址">
+        <div className="max-w-xl px-5 pb-5">
+          <CopyValue value={location.origin + "/v1"} />
+        </div>
+      </Panel>
+      {draft && (
+        <Modal
+          title={draft.id ? "重命名密钥" : "生成密钥"}
+          description={
+            draft.id ? "变更用途不会更换密钥。" : "新密钥归当前账号所有，继承「" + s.info.name + "」的模型权限。"
+          }
+          onClose={() => set(null)}
+        >
+          <form onSubmit={save}>
+            <Field label="用途">
+              <input
+                required
+                name="name"
+                pattern=".*\S.*"
+                maxLength={100}
+                defaultValue={draft.name}
+                placeholder="如研发环境"
+              />
+            </Field>
+            <div className="modal-actions">
+              <Button variant="secondary" onClick={() => set(null)}>
+                取消
+              </Button>
+              <Button type="submit" disabled={busy}>
+                {draft.id ? "保存" : "生成密钥"}
+              </Button>
+            </div>
+          </form>
+        </Modal>
+      )}
+      {token && (
+        <Modal title="请立即保存密钥" description="完整密钥仅显示一次。请将它保存在安全位置。" onClose={() => show("")}>
+          <CopyValue value={token} />
+          <div className="modal-actions">
+            <Button onClick={() => show("")}>我已保存</Button>
+          </div>
+        </Modal>
+      )}
+    </div>
+  )
+}

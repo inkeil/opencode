@@ -366,20 +366,8 @@ export const server = Bun.serve({
     if (path === "/api/experimental/client/action")
       return consoleApi(req, server.requestIP(req)?.address || "local", true)
     if (path === "/api/experimental/console/action") return consoleApi(req, server.requestIP(req)?.address || "local")
-    if (
-      [
-        "/",
-        "/app.js",
-        "/style.css",
-        "/directory.js",
-        "/billing.js",
-        "/catalog.js",
-        "/directory.css",
-        "/billing.css",
-        "/catalog.css",
-      ].includes(path)
-    )
-      return new Response(Bun.file(import.meta.dir + (path === "/" ? "/index.html" : path)), {
+    if (["/", "/app.js", "/console.css", "/prism.svg"].includes(path))
+      return new Response(Bun.file(import.meta.dir + "/web" + (path === "/" ? "/index.html" : path)), {
         headers: {
           "Content-Security-Policy": "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
           "X-Content-Type-Options": "nosniff",

@@ -30,8 +30,7 @@ foreach ($name in 'Start.cmd','Backup.cmd','Use-PostgreSQL.cmd','Use-SQLite.cmd'
 foreach ($name in @(
     'server.ts','store.ts','gateway.ts','device.ts','provider.ts','catalog.ts','directory.ts','billing.ts',
     'database.ts','migrate.ts','schema.ts',
-    'style.css','catalog.css','directory.css','billing.css',
-    'app.js','catalog.js','directory.js','billing.js','index.html'
+    'web/app.js','web/console.css','web/prism.svg','web/index.html'
 )) {
     $files["app/$name"] = Join-Path $platform $name
 }

@@ -204,7 +204,19 @@ export async function billingView(
   if (filters?.get("scope") === "global") audit.push("space=0")
   if (filters?.get("scope") === "workspace") audit.push("space>0")
   const events = " from audit where " + audit.join(" and ")
+  const since = Math.floor(Date.now() / day) * day - 6 * day
   return {
+    ...(space && data.overview === "1"
+      ? {
+          since,
+          trend: await rows(
+            `select time/86400000 as bucket, count(*) as calls, cast(sum(-amount) as bigint) as points
+             from ledger where space=? and (?=1 or email=?) and state='已结算' and time>=?
+             group by time/86400000 order by bucket`,
+            space, +manager, user.email, since,
+          ),
+        }
+      : {}),
     billingPageSize: size,
     ledgerTotal: stats.total,
     ledgerStats: stats,
