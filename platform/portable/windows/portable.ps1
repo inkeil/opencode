@@ -119,6 +119,11 @@ function Invoke-PrismRuntime([string] $Data, [string] $Engine, [string] $Backup)
     $vars['TMP'] = $Data
     $vars['NO_PROXY'] = '127.0.0.1,localhost,::1'
     $vars['PLATFORM_DB'] = Join-Path $Data 'platform.sqlite'
+    $upstreams = Join-Path $PSScriptRoot 'http-upstreams.txt'
+    if ([IO.File]::Exists($upstreams)) {
+        Assert-PrismLocation $upstreams
+        $vars['PLATFORM_HTTP_UPSTREAMS'] = [IO.File]::ReadAllLines($upstreams) -join ','
+    }
     $vars['PLATFORM_MASTER_KEY_FILE'] = $vars['PLATFORM_DB'] + '.key'
     $vars['PLATFORM_POSTGRES_URL_FILE'] = $vars['PLATFORM_DB'] + '.postgres'
     $vars['PLATFORM_ORIGIN'] = "http://127.0.0.1:$Port"

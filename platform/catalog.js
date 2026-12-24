@@ -19,14 +19,15 @@ function providerPage() {
       <label class="wide">供应商名称<input name="name" maxlength="100" placeholder="例如 研发模型服务" required></label>
       <label>状态<select name="enabled"><option>启用</option><option>停用</option></select></label>
       <label class="full">API 基础地址<input name="url" type="url" placeholder="https://api.example.com/v1" spellcheck="false" required></label>
-      <p class="full">填写 OpenAI 兼容的 HTTPS 地址，本机可用 HTTP。无需填写 /chat/completions。</p>
+      <p class="full">填写 OpenAI 兼容的基础地址，保留接口路径（如 /v1），去掉 /chat/completions。公网须用 HTTPS。HTTP 仅限本机或运维已批准的内网地址。</p>
+      <label class="full">鉴权方式<select name="auth"><option value="bearer">API 密钥（Bearer）</option><option value="none">无鉴权</option></select></label>
       <label class="full">API 密钥<input name="key" type="password" autocomplete="new-password" spellcheck="false" required></label>
       <p class="full" id="credential-note"></p>
       <div class="full provider-actions"><button type="button" id="probe" class="soft">测试连接</button><button>保存供应商</button></div>
     </form>
     <details id="legacy">
       <summary>使用服务器环境变量</summary>
-      <p>沿用上方名称和状态。请先在服务器设置 UPSTREAM_DEV_URL 和 UPSTREAM_DEV_KEY，将 DEV 换成实际代号。</p>
+      <p>沿用上方名称和状态，使用服务器中的 Bearer 密钥。请先设置 UPSTREAM_DEV_URL 和 UPSTREAM_DEV_KEY，将 DEV 换成实际代号。</p>
       <form id="slot-form">
         <label>环境变量代号<input name="slot" placeholder="DEV" pattern="[A-Z0-9_]{1,40}" title="1 至 40 位大写字母、数字或下划线" required></label>
         <button class="soft">保存代号</button>
@@ -37,6 +38,10 @@ function providerPage() {
     <div class="provider-title"><h3>上游模型</h3><button id="refresh-models" class="soft">刷新列表</button></div>
     <p>测试和刷新只请求 GET /models，不发送付费对话。最多显示 2,000 个模型，连通不代表所有模型都可调用。</p>
     <div id="probe-status" role="status"></div>
+    <div class="provider-actions">
+      <p>保存供应商后即可手动录入，无需等待模型列表。</p>
+      <button id="manual-model" class="soft" disabled>手动录入模型</button>
+    </div>
     <input type="search" id="remote-search" aria-label="筛选上游模型" placeholder="按模型 ID 筛选" disabled>
     <div id="remote-models" aria-label="上游模型列表"></div>
     <div id="batch-tools" class="provider-actions" hidden>
@@ -45,7 +50,6 @@ function providerPage() {
       <button id="batch-clear" class="soft">清空</button>
       <button id="batch-open" disabled>批量导入</button>
     </div>
-    <p>上游没有列表接口？保存供应商后可在下方手动录入模型。</p>
   </section>
   </div>
   <section id="batch-review" class="catalog-panel" hidden>
@@ -62,7 +66,7 @@ function providerPage() {
   </section>
   <section id="catalog" class="catalog-panel">
     <div class="provider-title"><h3>模型目录</h3><button class="soft" id="access-link"></button></div>
-    <p>新模型需在「模型访问」中单独授权。修改已有模型将影响所有已授权的工作区。</p>
+    <p>上游模型 ID 要与接口一致。客户端使用模型别名，仅限英文、数字、点、下划线和短横线。新模型请在「模型访问」中授权，修改已有模型将影响所有已授权的工作区。</p>
     <form id="model-form">
       <label>供应商<select name="provider" required><option value="">请选择供应商</option></select></label>
       <label>上游模型 ID<input name="remote" maxlength="100" spellcheck="false" placeholder="可手动填写" required></label>
@@ -94,8 +98,20 @@ function manageProviders(s, selected) {
   const status = $("#probe-status")
   const saved = () => s.providers.find((x) => x.name === choose.value)
   const normalized = (url) => url.trim().replace(/\/+$/, "")
-  const supplied = () =>
-    !!saved()?.configured && normalized(fields.url.value) === normalized(saved().url) && !fields.key.value
+  const sameConnection = () => {
+    const current = saved()
+    return (
+      !!current?.configured &&
+      normalized(fields.url.value) === normalized(current.url) &&
+      fields.auth.value === (current.auth || "bearer")
+    )
+  }
+  const supplied = () => sameConnection() && !fields.key.value
+  const parameters = () => ({
+    url: fields.url.value.trim(),
+    auth: fields.auth.value,
+    ...(fields.auth.value === "none" ? {} : { key: fields.key.value }),
+  })
   const known = new Set(s.catalog.map((x) => x.name))
   const active = $("#access-link")
   active.textContent = space ? "前往模型授权 →" : "创建工作区 →"
@@ -108,6 +124,7 @@ function manageProviders(s, selected) {
 
   let models = []
   let editing
+  let customAlias = false
   let dirty = false
   let previous = ""
   let modelSource = ""
@@ -271,7 +288,8 @@ function manageProviders(s, selected) {
         view.setAttribute("aria-expanded", "true")
         if (provider) {
           const storage = x.managed ? "平台托管" : "环境变量 · " + x.slot
-          cell.textContent = `${storage}　${x.configured ? "凭据已配置" : "请补全连接信息"}　${x.modelCount} 个关联模型`
+          const auth = x.auth === "none" ? "无鉴权" : "API 密钥（Bearer）"
+          cell.textContent = `${storage}　${x.configured ? auth : "请补全连接信息"}　${x.modelCount} 个关联模型`
           if (x.modelCount) cell.append(button("查看关联模型", () => related(x.name)))
         } else {
           const grant = s.models.find((m) => m.name === x.name)?.granted
@@ -316,12 +334,21 @@ function manageProviders(s, selected) {
   }
   function credentials() {
     const current = saved()
-    const same = current?.configured && normalized(fields.url.value) === normalized(current.url)
+    fields.key.disabled = fields.auth.value === "none"
+    if (fields.key.disabled) fields.key.value = ""
+    $("#manual-model").disabled = !supplied()
+    if (fields.key.disabled) {
+      fields.key.required = false
+      fields.key.placeholder = "无须填写"
+      $("#credential-note").textContent = "请求不会发送 Authorization 头。仅在上游允许匿名访问时使用。"
+      return
+    }
+    const same = sameConnection()
     fields.key.required = !same
     fields.key.placeholder = same ? "留空保留原密钥" : "请输入 API 密钥"
     $("#credential-note").textContent = !same
       ? current
-        ? "更改地址或补全配置时必须重新输入密钥。"
+        ? "更改地址、启用密钥鉴权或补全配置时必须重新输入密钥。"
         : "密钥由平台托管，保存后不再显示。"
       : current.managed
         ? "留空保留原密钥。更改地址时必须重新输入。"
@@ -347,6 +374,7 @@ function manageProviders(s, selected) {
     fields.name.readOnly = !!current
     fields.name.value = current?.name || ""
     fields.url.value = current?.url || ""
+    fields.auth.value = current?.auth || "bearer"
     fields.enabled.value = current && !current.enabled ? "停用" : "启用"
     $("#provider-mode").textContent = !current ? "新增" : current.managed ? "平台托管" : "环境变量 · " + current.slot
     $("#legacy").hidden = !!current?.managed
@@ -355,7 +383,9 @@ function manageProviders(s, selected) {
     if (!modelDraft()) item.provider.value = choose.value
     modelSource = item.provider.value
     credentials()
-    resetList(current ? "配置不完整，请补充连接信息。" : "填写基础地址和密钥后，点击「测试连接」查看可用模型。")
+    resetList(
+      current ? "配置不完整，请补充连接信息。" : "填写基础地址并选择鉴权方式后，点击「测试连接」查看可用模型。",
+    )
     if (current?.configured) discover()
     return true
   }
@@ -363,7 +393,7 @@ function manageProviders(s, selected) {
   connection.oninput = (e) => {
     dirty = true
     fields.name.setCustomValidity("")
-    if (e.target !== fields.url && e.target !== fields.key) return
+    if (e.target !== fields.url && e.target !== fields.key && e.target !== fields.auth) return
     if (e.target === fields.url && saved()) fields.key.value = ""
     credentials()
     resetList("连接信息已更改，请重新测试。")
@@ -386,7 +416,7 @@ function manageProviders(s, selected) {
     probe = new AbortController()
     const signal = probe.signal
     try {
-      const params = stored ? { name: choose.value } : { name: "", url: fields.url.value.trim(), key: fields.key.value }
+      const params = stored ? { name: choose.value, auth: fields.auth.value } : { name: "", ...parameters() }
       const result = await call("拉取模型", params, signal)
       if (!result || signal.aborted || !list.isConnected) return
       models = result.models
@@ -399,7 +429,7 @@ function manageProviders(s, selected) {
     } catch (error) {
       if (signal.aborted) return
       status.className = "failed"
-      status.textContent = "获取模型失败，请检查地址、密钥或接口支持情况。" + error.message
+      status.textContent = "获取模型列表失败。" + error.message
     } finally {
       if (!signal.aborted) $("#probe").disabled = $("#refresh-models").disabled = false
     }
@@ -574,6 +604,7 @@ function manageProviders(s, selected) {
     if (modelDraft() && !(await ask({ title: "重置模型表单", body: "已有的模型表单内容将被替换。", confirm: "继续" })))
       return
     editing = existing
+    customAlias = false
     model.reset()
     item.name.setCustomValidity("")
     item.name.readOnly = !!existing
@@ -586,11 +617,21 @@ function manageProviders(s, selected) {
     $("#save-model").textContent = existing ? "保存修改" : "保存模型"
     $("#cancel-edit").hidden = !existing
     model.scrollIntoView({ block: "nearest" })
-    if (existing) item.remote.focus()
+    if (existing || !remote) item.remote.focus()
     else item.name.focus()
   }
+  $("#manual-model").onclick = () => fillModel(null)
   $("#cancel-edit").onclick = () => fillModel(null)
-  item.name.oninput = () => item.name.setCustomValidity("")
+  item.remote.oninput = () => {
+    if (editing || customAlias) return
+    const id = item.remote.value.trim()
+    item.name.value = id ? aliasFor(id, known) : ""
+    item.name.setCustomValidity("")
+  }
+  item.name.oninput = () => {
+    customAlias = !!item.name.value
+    item.name.setCustomValidity("")
+  }
   item.provider.onchange = async () => {
     if (!(await selectProvider(item.provider.value))) item.provider.value = modelSource
     modelSource = item.provider.value
@@ -621,20 +662,24 @@ function manageProviders(s, selected) {
     if (!fields.name.reportValidity()) return
     if (form === connection && !validConnection()) return
     const current = saved()
-    const legacy = form === slot && (fields.key.value || fields.url.value !== (current?.url || ""))
+    const legacy =
+      form === slot && (fields.auth.value === "none" || fields.key.value || fields.url.value !== (current?.url || ""))
     const impact = current ? `「${name}」的连接配置将应用到 ${current.modelCount} 个关联模型。` : ""
     const reminder = unsaved("provider")
     if (current || legacy || reminder) {
-      const body = impact + (legacy ? "仅保存环境变量代号，上方的地址和密钥将被舍弃。" : "") + reminder
+      const warning = legacy
+        ? "仅保存环境变量代号，上方的地址和鉴权设置将被舍弃。"
+        : current && form === connection && fields.auth.value === "none" && current.auth !== "none"
+          ? "保存后将停止向该供应商发送密钥。重新启用密钥鉴权时需再次填写。"
+          : ""
+      const body = impact + warning + reminder
       if (!(await ask({ title: "保存供应商", body: body.trim(), confirm: "保存" }))) return
     }
     const params = {
       name,
       enabled: fields.enabled.value,
       editing: current ? "1" : "0",
-      ...(form === slot
-        ? { slot: slot.elements.slot.value.trim() }
-        : { url: fields.url.value.trim(), key: fields.key.value }),
+      ...(form === slot ? { slot: slot.elements.slot.value.trim() } : parameters()),
     }
     return submit(button, "保存供应商", params)
   }

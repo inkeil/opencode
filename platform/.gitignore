@@ -1,3 +1,14 @@
 .env*
 *.sqlite*
 data/
+
+# Local deployment settings and credentials
+http-upstreams.txt
+prism.env
+apikey.txt
+*.key
+*.pem
+*.pfx
+*.p12
+postgres.url
+postgres.password

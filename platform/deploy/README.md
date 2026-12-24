@@ -4,6 +4,8 @@
 
 ## 第一次启动
 
+如需连接可信内网中的 HTTP 模型服务，在本目录 `.env` 中设置 `PLATFORM_HTTP_UPSTREAMS=http://<PRIVATE_IPV4>:8000/alpha/v1,http://<PRIVATE_IPV4>:8000/beta/v1`，换成实际的完整基础地址。仅接受私有 IPv4 地址，按地址、端口和路径逐条放行。调整后再次执行启动命令。HTTP 会明文传输对话和密钥，尽量使用 HTTPS。无需鉴权的上游请在后台选择「无鉴权」。
+
 Windows 可双击 `prism.cmd`。也可以在 PowerShell 运行以下命令。
 
 ```powershell

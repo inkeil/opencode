@@ -1,10 +1,16 @@
 import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto"
 import { existsSync, readFileSync, writeFileSync } from "node:fs"
+import { isIPv4 } from "node:net"
 import { dialect, fail, rows, run } from "./store"
 
 type Input = Record<string, unknown>
 type Provider = { name: string; slot: string; enabled: number; url: string | null }
 type Credentials = { url: string; key: string }
+
+// Approval belongs to the deployment, not to callers of the console API.
+const approved = new Set(
+  (Bun.env.PLATFORM_HTTP_UPSTREAMS || "").split(",").map((s) => s.trim().replace(/\/+$/, "")),
+)
 
 function address(value: string) {
   const url = URL.parse(value)
@@ -14,14 +20,18 @@ function address(value: string) {
     /[\s\\?#]/.test(value) ||
     url.username ||
     url.password ||
-    !(
-      url.protocol === "https:" ||
-      (url.protocol === "http:" && ["127.0.0.1", "localhost", "[::1]"].includes(url.hostname))
-    )
+    !["https:", "http:"].includes(url.protocol)
   )
-    fail(400, "请填写 HTTPS 或本机 HTTP 基础地址，不含用户名、密码、查询参数或锚点")
+    fail(400, "请填写 HTTP 或 HTTPS 基础地址，不含用户名、密码、查询参数或锚点")
   const base = url.href.replace(/\/+$/, "")
   if (/\/(chat\/completions|models)$/i.test(base)) fail(400, "请填写基础地址，去掉末尾的 /models 或 /chat/completions")
+  if (url.protocol === "http:" && !["127.0.0.1", "localhost", "[::1]"].includes(url.hostname)) {
+    const host = url.hostname
+    if (!isIPv4(host) || !/^(10\.|172\.(1[6-9]|2\d|3[01])\.|192\.168\.)/.test(host))
+      fail(400, "请使用 HTTPS。HTTP 仅限本机或经批准的私有 IPv4 地址")
+    if (!approved.has(base))
+      fail(400, "该内网 HTTP 地址未获批准。请核对端口和路径，或由部署管理员将完整基础地址加入 PLATFORM_HTTP_UPSTREAMS")
+  }
   return base
 }
 
@@ -73,10 +83,12 @@ export async function connection(name: string): Promise<Credentials> {
   )
   if (!row) fail(404, "供应商不存在")
   if (row.url === null) return environment(row.slot)
-  const url = address(row.url)
-  const secret = await masterKey()
+  return unseal(name, address(row.url), row.sealed!, await masterKey())
+}
+
+function unseal(name: string, url: string, sealed: string, secret: Buffer) {
   try {
-    const data = Buffer.from(row.sealed!, "base64")
+    const data = Buffer.from(sealed, "base64")
     const cipher = createDecipheriv("aes-256-gcm", secret, data.subarray(0, 12))
     cipher.setAAD(Buffer.from(JSON.stringify([name, url])))
     cipher.setAuthTag(data.subarray(12, 28))
@@ -88,24 +100,34 @@ export async function connection(name: string): Promise<Credentials> {
 }
 
 export async function providers() {
-  const list = await rows<Provider & { modelCount: number }>(
-    `select p.name,p.slot,p.enabled,c.url,(select count(*) from models where provider=p.name) as "modelCount" from providers p left join provider_credentials c using(name) order by p.name`,
+  const list = await rows<Provider & { modelCount: number; sealed: string | null }>(
+    `select p.name,p.slot,p.enabled,c.url,c.sealed,(select count(*) from models where provider=p.name) as "modelCount" from providers p left join provider_credentials c using(name) order by p.name`,
   )
-  return list.map((p) => {
-    if (p.url !== null) return { ...p, managed: true, configured: true }
+  const secret = list.some((p) => p.url !== null) ? await masterKey() : undefined
+  return list.map(({ sealed, url, ...p }) => {
+    const managed = url !== null
+    const auth = managed && !unseal(p.name, url, sealed!, secret!).key ? "none" : "bearer"
     try {
-      return { ...p, url: environment(p.slot).url, managed: false, configured: true }
+      const base = managed ? address(url) : environment(p.slot).url
+      return { ...p, url: base, auth, managed, configured: true }
     } catch {
-      return { ...p, url: "", managed: false, configured: false }
+      return { ...p, url: url ?? "", auth, managed, configured: false }
     }
   })
 }
 
 async function credentials(name: string, input: Input) {
+  if (input.auth !== undefined && input.auth !== "bearer" && input.auth !== "none") fail(400, "请选择鉴权方式")
   if (input.url !== undefined && typeof input.url !== "string") fail(400, "API 地址格式错误")
   if (input.key !== undefined && typeof input.key !== "string") fail(400, "API Key 格式错误")
   const url = input.url?.trim() ? address(input.url.trim()) : ""
   const key = input.key?.trim()
+  if (input.auth === "none") {
+    if (key) fail(400, "无鉴权连接不能同时填写 API Key")
+    if (!url && !name) fail(400, "请填写 API 地址")
+    // An authenticated empty value means no header. Literal "empty" remains a Bearer key.
+    return { url: url || (await connection(name)).url, key: "" }
+  }
   if (key) {
     if (!url) fail(400, "请填写 API 地址")
     if (!/^[\x21-\x7e]{1,4096}$/.test(key)) fail(400, "请只填写 API Key，去掉 Bearer 前缀和空格")
@@ -114,6 +136,7 @@ async function credentials(name: string, input: Input) {
   }
   if (!name) fail(400, "请填写 API Key")
   const saved = await connection(name)
+  if (input.auth === "bearer" && !saved.key) fail(400, "切换到密钥鉴权时请填写 API Key")
   if (url && url !== saved.url) fail(400, "更改 API 地址时必须重新填写 API Key")
   return saved
 }
@@ -127,7 +150,7 @@ export async function saveProvider(name: string, input: Input) {
   if (exists && input.editing === "0") fail(409, "供应商已存在，请从列表编辑")
   if (!exists && input.editing === "1") fail(404, "供应商不存在")
   if (input.slot !== undefined) {
-    if (typeof input.slot !== "string" || input.url || input.key) fail(400, "请选择一种配置方式")
+    if (typeof input.slot !== "string" || input.url || input.key || input.auth !== undefined) fail(400, "请选择一种配置方式")
     if ((await rows("select 1 from provider_credentials where name=?", name)).length) fail(409, "此供应商已由后台管理")
     const slot = input.slot.trim()
     environment(slot)
@@ -140,7 +163,7 @@ export async function saveProvider(name: string, input: Input) {
     return
   }
   if (typeof input.url !== "string" || !input.url.trim()) fail(400, "请填写 API 地址")
-  const replace = typeof input.key === "string" && input.key.trim()
+  const replace = input.auth === "none" || (typeof input.key === "string" && input.key.trim())
   if (!exists && !replace) fail(400, "新供应商需要 API Key")
   const config = await credentials(name, input)
   if (!replace) {
@@ -199,7 +222,9 @@ export async function discover(input: Input, signal: AbortSignal) {
   const timeout = AbortSignal.timeout(12000)
   try {
     const response = await fetch(source.url + "/models", {
-      headers: { Authorization: "Bearer " + source.key, Accept: "application/json" },
+      headers: source.key
+        ? { Authorization: "Bearer " + source.key, Accept: "application/json" }
+        : { Accept: "application/json" },
       redirect: "error",
       signal: AbortSignal.any([signal, timeout]),
     })

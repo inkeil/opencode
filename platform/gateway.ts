@@ -152,7 +152,10 @@ export async function gateway(req: Request, path: string) {
       method: "POST",
       redirect: "error",
       signal,
-      headers: { "Content-Type": "application/json", Authorization: "Bearer " + hold.upstream.key },
+      headers: {
+        "Content-Type": "application/json",
+        ...(hold.upstream.key ? { Authorization: "Bearer " + hold.upstream.key } : {}),
+      },
       body: JSON.stringify({
         ...Object.fromEntries(options.map((k) => [k, input[k]])),
         model: hold.remote,
