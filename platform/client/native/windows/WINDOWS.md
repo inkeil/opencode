@@ -21,8 +21,8 @@ prism.ico
 ```
 
 ```powershell
-$tools = Join-Path (Split-Path -Parent (Get-Location).Path) '.prism-win-266'
-$out = Join-Path (Split-Path -Parent (Get-Location).Path) 'OpenCode-Prism-2.6.6-windows-x64-setup.exe'
+$tools = Join-Path (Split-Path -Parent (Get-Location).Path) '.prism-win-267'
+$out = Join-Path (Split-Path -Parent (Get-Location).Path) 'OpenCode-Prism-2.6.7-windows-x64-setup.exe'
 pwsh -NoProfile -File .\platform\client\native\windows\package.ps1 -Tools $tools -Output $out
 if ($LASTEXITCODE -ne 0) { throw "打包失败，退出码 $LASTEXITCODE" }
 ```
@@ -31,13 +31,13 @@ if ($LASTEXITCODE -ne 0) { throw "打包失败，退出码 $LASTEXITCODE" }
 
 `desktop` 会整体打包，只能放解压出的官方程序文件。平台代码通过 `package.ps1` 的 `$sources` 白名单复制。临时目录、平台数据库、个人账号文件和仓库的开发依赖不在白名单中。安装程序和启动器未签名。每次重打包都要重新核对成品哈希。
 
-## 从零准备 2.6.6
+## 从零准备 2.6.7
 
 下面各段在同一个 PowerShell 会话内依次运行。使用一个新的工具目录，避免把上次版本的文件打进包内。已有上节列出的完整输入时可直接打包。
 
 ```powershell
 $ErrorActionPreference = 'Stop'
-$tools = Join-Path (Split-Path -Parent (Get-Location).Path) '.prism-win-266'
+$tools = Join-Path (Split-Path -Parent (Get-Location).Path) '.prism-win-267'
 $null = New-Item -ItemType Directory -Path $tools
 $null = New-Item -ItemType Directory -Path "$tools\desktop", "$tools\nsis"
 function Assert-PrismHash([string]$Path, [string]$Sha256) {
@@ -49,26 +49,26 @@ function Assert-PrismHash([string]$Path, [string]$Sha256) {
 
 ### 原生桌面与 CLI
 
-取 [OpenCode v2.6.6 官方发布](https://github.com/anomalyco/opencode/releases/tag/v2.6.6) 中的 Windows x64 安装器。下列代码只读取内嵌的 `.tar.zst`，不执行上游安装器。先检查完整 EXE，再校验截取的压缩包。偏移量和长度只适用于这里的 EXE 哈希。
+取 [OpenCode v2.6.7 官方发布](https://github.com/anomalyco/opencode/releases/tag/v2.6.7) 中的 Windows x64 安装器。下列代码只读取内嵌的 `.tar.zst`，不执行上游安装器。先检查完整 EXE，再校验截取的压缩包。偏移量和长度只适用于这里的 EXE 哈希。
 
 ```powershell
 $exe = "$tools\opencode-desktop-win-x64.exe"
 $payload = "$tools\desktop.tar.zst"
-Invoke-WebRequest -Uri 'https://github.com/anomalyco/opencode/releases/download/v2.6.6/opencode-desktop-win-x64.exe' -OutFile $exe
-Assert-PrismHash $exe '695356f591ef62c6f92768e17309e6caa5fca137bcc8ccf6834f80d175804267'
+Invoke-WebRequest -Uri 'https://github.com/anomalyco/opencode/releases/download/v2.6.7/opencode-desktop-win-x64.exe' -OutFile $exe
+Assert-PrismHash $exe 'a1c01f9824289eab1dbf34abcf0baf4c96d2bfcca121eb4f81ae53109b0c120c'
 $reader = [IO.BinaryReader]::new([IO.File]::OpenRead($exe))
 try {
-    $reader.BaseStream.Position = 765090
-    [IO.File]::WriteAllBytes($payload, $reader.ReadBytes(167381638))
+    $reader.BaseStream.Position = 774818
+    [IO.File]::WriteAllBytes($payload, $reader.ReadBytes(165398227))
 } finally {
     $reader.Dispose()
 }
-Assert-PrismHash $payload '964432e9fb5cce506787ec980a6e5624d03625e1430ab784bec178d714c6a8f1'
+Assert-PrismHash $payload '3c855acb106e07dd25f38dce29c95c537a5a95311ff3f5ab32df5bdb0a15c564'
 bsdtar -xf $payload -C "$tools\desktop"
 if ($LASTEXITCODE -ne 0) { throw '桌面包解压失败' }
-Assert-PrismHash "$tools\desktop\opencode-cli.exe" 'f91d737a6ff1a73a4f24741ea6bd0a2e5a0ed7b1ed30b29cd00126d2b88d7f45'
-Assert-PrismHash "$tools\desktop\opencode-desktop.exe" '03133456be9031ada603d87f7870cfbf937683bb932ed18cd2a9184672f1469c'
-Assert-PrismHash "$tools\desktop\opencode-desktop.dll" 'f03a099f7c0edc8242440ab5b764c938c85ce4c3fea2c651c099d6eb81fd13d9'
+Assert-PrismHash "$tools\desktop\opencode-cli.exe" '28499b3e75eacb560f2c0ddfa83426a74aa9341b5ee589416adaf69ce6a229bb'
+Assert-PrismHash "$tools\desktop\opencode-desktop.exe" '660ff1da85e1b54b0520412613bdb7a7b9e60871d352dae731da25f560ad0283'
+Assert-PrismHash "$tools\desktop\opencode-desktop.dll" '416c744c9722356dee1b3168d9825300a37ed3525d3ed06838493d57af6a4c1d'
 ```
 
 ### Bun、NSIS 和图标
@@ -113,4 +113,4 @@ if ($install.ExitCode -ne 0) { throw "安装失败，退出码 $($install.ExitCo
 
 ## 同步上游后
 
-先按 [上游同步说明](../../../UPSTREAM.md) 核对所用提交和根版本号。为新版本新建工具目录。优先使用同版本官方已校验的 Windows x64 便携归档，直接解压至 `desktop`。若改从安装器提取，参考 [上游打包脚本](../../../../packages/desktop/apps/installer/scripts/package.ps1) 重新确认内嵌归档的边界和校验值，不复用 2.6.6 的偏移。同步核对 Bun 版本、许可证、CLI 参数、桌面插件接口及 `$sources`。打包后至少复验全新安装、原目录升级、模拟会话和保留数据卸载。
+先按 [上游同步说明](../../../UPSTREAM.md) 核对所用提交和根版本号。为新版本新建工具目录。优先使用同版本官方已校验的 Windows x64 便携归档，直接解压至 `desktop`。若改从安装器提取，参考 [上游打包脚本](../../../../packages/desktop/apps/installer/scripts/package.ps1) 重新确认内嵌归档的边界和校验值，不复用 2.6.7 的偏移。同步核对 Bun 版本、许可证、CLI 参数、桌面插件接口及 `$sources`。打包后至少复验全新安装、原目录升级、模拟会话和保留数据卸载。

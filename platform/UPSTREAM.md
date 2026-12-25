@@ -31,6 +31,8 @@ bun --no-env-file platform/sync-models.ts --check
 
 发布时重新打包服务端。已支持模型同步的 Prism 客户端可直接接收新目录。更新 OpenCode 大版本时，复核 `packages/core/src/models-dev.ts`、`variant.ts` 及 CLI 的 provider 配置格式，验证同名模型、手动覆盖、流式请求、工具调用和工作区撤权。新协议或新的推理字段需单独适配。
 
+客户端通过 [Prism 档位插件](client/variants/index.js) 接入上游 `experimental.model.resolve`。升级 CLI 时核对该钩子和 `ctx.model.list()` 的返回结构，并确认 Windows 安装包包含插件目录。验收时先用有明确推理档位的模型建立会话，再移除该档位。原会话重开及目录热更新后，下一轮均应使用默认档位，其他有效档位和撤权结果应保持不变。
+
 ## Codex Cloud 只能读取自己的 fork 时
 
 先在 GitHub 的 `inkeil/opencode` 仓库切换到 `dev`，用 **Sync fork → Update branch** 快进同步。若提示分叉或丢弃提交，停止操作并检查差异。

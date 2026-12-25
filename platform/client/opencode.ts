@@ -1,6 +1,7 @@
 import { homedir } from "node:os"
 import { mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
+import { pathToFileURL } from "node:url"
 import type { Profile } from "../profile"
 import { type Account, ClientError, origin, request, requireModel, type Summary } from "./account"
 
@@ -123,6 +124,7 @@ export async function connect(account: Account, data: Summary, desktop?: { home:
     },
   })
   const config = {
+    plugins: [pathToFileURL(join(import.meta.dir, "variants")).href],
     policies: [
       { action: "provider.use", resource: "*", effect: "deny" },
       { action: "provider.use", resource: "prism", effect: "allow" },
