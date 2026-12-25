@@ -19,6 +19,7 @@ create table if not exists provider_credentials(
  url text not null, sealed text not null
 );
 create table if not exists models(name text primary key,provider text references providers,remote text,price integer,enabled integer);
+create table if not exists model_profiles(model text primary key references models(name) on delete cascade,source text,profile text not null);
 create table if not exists grants(space integer references spaces,model text references models,primary key(space,model));
 create index if not exists models_provider on models(provider);
 create index if not exists grants_model on grants(model);
@@ -39,6 +40,7 @@ export const tables = [
   "providers",
   "provider_credentials",
   "models",
+  "model_profiles",
   "grants",
   "plans",
   "ledger",

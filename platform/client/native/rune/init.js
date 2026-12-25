@@ -139,6 +139,14 @@ module.exports = plugin.defineWindow((ctx) => {
       items.push(select("model", "模型", model || "",
         data.models.map((m) => ({ value: m.name, label: m.name + " · " + m.price + " 点 / 次" })),
         "暂无授权模型", (name) => request({ action: "select", space: active.id, model: name })))
+      const profile = data.models.find((m) => m.name === model)?.profile
+      if (profile) {
+        const details = ["上下文 " + i18n.Number(profile.context), "最大输出 " + i18n.Number(profile.output)]
+        if (profile.tools) details.push("工具")
+        if (profile.reasoning) details.push("推理")
+        if (profile.input.includes("image")) details.push("图片")
+        items.push(note(details.join(" · ")))
+      }
     }
     if (info) items.push(usage(info))
     const expired = info && info.expires <= system.Now()
@@ -147,7 +155,7 @@ module.exports = plugin.defineWindow((ctx) => {
     else if (expired) items.push(warning("套餐未开通或已过期，请联系管理员。"))
     else if (!model) items.push(note("请联系管理员为当前工作区授权模型。"))
     const switched = !active || active.id !== state.initial.space || model !== state.initial.model
-    items.push(note("切换工作区或模型会重启当前窗口，退出登录会返回登录页。请先保存工作。"))
+    items.push(note("模型列表和能力会在任务空闲时自动同步。切换工作区或默认模型会重启窗口，请先保存工作。"))
     const actions = [
       ui.button({
         key: "logout", text: "退出登录", variant: "ghost-muted", disabled: busy,
@@ -186,7 +194,7 @@ module.exports = plugin.defineWindow((ctx) => {
       header.push(ui.spacer())
       if (state.data) {
         header.push(ui.iconButton({
-          icon: "refresh", label: "刷新用量", help: "刷新用量", disabled: busy,
+          icon: "refresh", label: "刷新模型与用量", help: "刷新模型与用量", disabled: busy,
           onPress: () => request({ action: "status" }),
         }))
       }

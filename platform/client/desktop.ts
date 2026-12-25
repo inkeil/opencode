@@ -53,8 +53,9 @@ export function desktop() {
       return summary(account, Number(input.space), input.model, true)
     }
     const data = await summary(account)
-    const identity = JSON.stringify([account.token, data.active?.id, data.model, data.models])
+    const identity = JSON.stringify([account.token, data.active?.id, data.model])
     if (identity !== state.identity || !state.service?.alive()) await stop()
+    else await state.service.sync(data)
     if (input.action === "status") return data
     if (input.space !== data.active?.id || input.model !== data.model || input.email !== data.email)
       throw new ClientError("账号或授权已变更，请刷新后确认模型")

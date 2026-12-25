@@ -18,6 +18,19 @@ bash platform/sync-upstream.sh
 
 `origin` 必须指向 `inkeil/opencode`。若已有 `upstream`，它必须指向 `anomalyco/opencode`。未配置时直接使用上游公开 HTTPS 地址。脚本接受标准 GitHub HTTPS 和 SSH 仓库地址。
 
+## 更新模型库
+
+模型库来源是父项目随版本提交的 `packages/core/src/models-dev/snapshot.txt`，扩展只维护 `platform/`。上游快照变化时，预检会提示，执行 `--apply` 需要 Bun。脚本先合并到索引，再从索引读取快照，生成 `platform/models-dev.json` 并纳入同一个合并提交。无需联网拉取另一个模型库。若生成失败会暂停在未提交的合并状态，此时先检查上游格式变更，或按下文说明退出合并。
+
+手动合并后在仓库根目录运行以下命令。第一条生成目录，第二条校验生成结果与当前快照是否一致。稀疏检出时会读取 Git 索引。
+
+```bash
+bun --no-env-file platform/sync-models.ts
+bun --no-env-file platform/sync-models.ts --check
+```
+
+发布时重新打包服务端。已支持模型同步的 Prism 客户端可直接接收新目录。更新 OpenCode 大版本时，复核 `packages/core/src/models-dev.ts`、`variant.ts` 及 CLI 的 provider 配置格式，验证同名模型、手动覆盖、流式请求、工具调用和工作区撤权。新协议或新的推理字段需单独适配。
+
 ## Codex Cloud 只能读取自己的 fork 时
 
 先在 GitHub 的 `inkeil/opencode` 仓库切换到 `dev`，用 **Sync fork → Update branch** 快进同步。若提示分叉或丢弃提交，停止操作并检查差异。

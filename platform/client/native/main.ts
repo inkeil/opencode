@@ -44,10 +44,13 @@ async function account(input: Input) {
     state.returning = true
     return
   }
-  if (input.action === "status") return summary()
-  if (input.action === "select") {
-    if (!Number.isSafeInteger(input.space) || typeof input.model !== "string") throw new ClientError("请选择工作区和模型")
-    return summary(current(), Number(input.space), input.model, true)
+  if (input.action === "status" || input.action === "select") {
+    const select = input.action === "select"
+    if (select && (!Number.isSafeInteger(input.space) || typeof input.model !== "string"))
+      throw new ClientError("请选择工作区和模型")
+    const data = select ? await summary(current(), Number(input.space), String(input.model), true) : await summary()
+    await state.service?.sync(data)
+    return data
   }
   if (input.action !== "enter") throw new ClientError("未知操作")
   const data = await summary()

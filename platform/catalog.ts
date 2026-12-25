@@ -1,5 +1,6 @@
 import { fail, log, rows, run } from "./store"
 import { saveProvider } from "./provider"
+import { match, manual, resolve, type Route } from "./profile"
 
 type Input = Record<string, unknown>
 
@@ -13,21 +14,93 @@ function enabled(value: unknown) {
   return +(value === "启用")
 }
 
-async function saveModel(provider: string, data: Input, create: boolean) {
+type RecordRow = Route & {
+  name: string
+  remote: string
+  enabled: number
+  price: number
+  grantCount: number
+  source: string | null
+  snapshot: string | null
+}
+const columns = "m.name,m.provider,m.remote,m.enabled,m.price,p.slot,c.url,mp.profile as snapshot,mp.source"
+const joins = `from models m join providers p on p.name=m.provider
+  left join provider_credentials c on c.name=p.name left join model_profiles mp on mp.model=m.name`
+
+export async function catalog() {
+  const entries = await rows<RecordRow>(`select ${columns},
+    (select count(*) from grants g where g.model=m.name) "grantCount" ${joins} order by m.name`)
+  return entries.map((row) => {
+    const { name, provider, remote, enabled, price, grantCount } = row
+    return { name, provider, remote, enabled, price, grantCount, ...resolve(row) }
+  })
+}
+
+export async function workspaceModels(space: number) {
+  const entries = await rows<RecordRow>(
+    `select ${columns} ${joins}
+    join grants g on g.model=m.name join spaces s on s.id=g.space
+    where g.space=? and s.expires>? and s.status='正常' and m.enabled=1 and p.enabled=1 order by m.name`,
+    space,
+    Date.now(),
+  )
+  return entries.map((row) => ({ name: row.name, price: row.price, profile: resolve(row).profile }))
+}
+
+async function route(name: unknown) {
+  const [provider] = await rows<Route>(
+    "select p.name as provider,p.slot,c.url from providers p left join provider_credentials c on c.name=p.name where p.name=?",
+    field(name),
+  )
+  if (!provider) fail(404, "供应商不存在")
+  return provider
+}
+
+export async function matchModels(data: Input) {
+  if (!Array.isArray(data.remotes) || !data.remotes.length || data.remotes.length > 100)
+    fail(400, "每次可匹配 1 至 100 个模型")
+  const provider = await route(data.provider)
+  return { results: data.remotes.map((remote: unknown) => match(provider, field(remote))) }
+}
+
+async function saveModel(target: Route, data: Input, create: boolean) {
+  const { provider } = target
+  const remote = field(data.remote)
   const name = field(data.name)
   if (!/^[\w.-]+$/.test(name)) fail(400, "模型别名仅限英文、数字、点、下划线和短横线")
   if (typeof data.price !== "string" || !/^\d+$/.test(data.price) || +data.price < 1 || +data.price > 100000000)
     fail(400, "模型单价应为 1 至 100000000 的整数")
-  const found = (await rows("select 1 from models where name=?", name)).length
+  const [found] = await rows("select provider,remote from models where name=?", name)
   if ((create || data.editing === "0") && found) fail(409, "模型别名已存在，请修改别名或从目录编辑")
   if (!create && data.editing === "1" && !found) fail(404, "模型已删除，请刷新目录")
   await run(
     "insert into models values(?,?,?,?,?) on conflict(name) do update set provider=excluded.provider,remote=excluded.remote,price=excluded.price,enabled=excluded.enabled",
     name,
     provider,
-    field(data.remote),
+    remote,
     +data.price,
     create ? 1 : enabled(data.enabled),
+  )
+  // Legacy consoles omit profileMode. Preserve any override when only price/status changes.
+  if (data.profileMode === undefined && (!found || (found.provider === provider && found.remote === remote)))
+    return name
+  const mode = data.profileMode === undefined ? "auto" : data.profileMode
+  if (mode !== "auto" && mode !== "manual") fail(400, "请选择自动匹配或手动设置")
+  if (mode === "auto" && (data.profileSource == null || data.profileSource === "")) {
+    await run("delete from model_profiles where model=?", name)
+    return name
+  }
+  const choice =
+    mode === "manual"
+      ? { source: null, profile: manual(data.profile) }
+      : match(target, remote).candidates.find((item) => item.source === data.profileSource)
+  if (!choice) fail(400, "所选能力来源与模型不匹配，请重新选择")
+  await run(
+    `insert into model_profiles(model,source,profile) values(?,?,?)
+    on conflict(model) do update set source=excluded.source,profile=excluded.profile`,
+    name,
+    choice.source,
+    JSON.stringify(choice.profile),
   )
   return name
 }
@@ -39,10 +112,10 @@ export async function catalogAction(action: string, data: Input, email: string) 
     return {}
   }
   if (action === "保存模型" || action === "批量导入模型") {
-    const provider = field(data.provider)
-    if (!(await rows("select 1 from providers where name=?", provider)).length) fail(404, "供应商不存在")
+    const target = await route(data.provider)
+    const provider = target.provider
     if (action === "保存模型") {
-      const alias = await saveModel(provider, data, false)
+      const alias = await saveModel(target, data, false)
       return done(alias + " · " + provider + " " + data.price + " 点 " + data.enabled)
     }
     if (!Array.isArray(data.models) || !data.models.length || data.models.length > 100)
@@ -50,7 +123,7 @@ export async function catalogAction(action: string, data: Input, email: string) 
     const names: string[] = []
     for (const item of data.models) {
       if (!item || typeof item !== "object" || Array.isArray(item)) fail(400, "请核对模型列表")
-      names.push(await saveModel(provider, item as Input, true))
+      names.push(await saveModel(target, item as Input, true))
     }
     return done(provider + " · " + names.join("、"))
   }

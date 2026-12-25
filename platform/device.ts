@@ -1,4 +1,5 @@
 import { fail, hash, log, month, rows, run, secret, transaction } from "./store"
+import { workspaceModels } from "./catalog"
 
 export function deviceAction(req: Request, action: string, data: Record<string, unknown>) {
   const token = req.headers.get("authorization")?.match(/^Bearer ([a-f0-9]{64})$/)?.[1]
@@ -30,6 +31,9 @@ export function deviceAction(req: Request, action: string, data: Record<string, 
     )
     const active = data.space === undefined ? spaces[0] : spaces.find((x) => x.id === data.space)
     if (data.space !== undefined && !active) fail(403, "工作区不可用，请重新选择")
+    if (action === "模型目录") {
+      return json({ models: active ? await workspaceModels(active.id) : [] })
+    }
     if (action === "状态") {
       if (!active) return json({ ...account, spaces, models: [] })
       const info = (
@@ -46,14 +50,7 @@ export function deviceAction(req: Request, action: string, data: Record<string, 
           account.email,
         )
       )[0]
-      const models =
-        Number(info.expires) > Date.now()
-          ? await rows(
-              `select m.name,m.price from grants g join models m on g.model=m.name join providers p on p.name=m.provider
- where g.space=? and m.enabled=1 and p.enabled=1 order by m.name`,
-              active.id,
-            )
-          : []
+      const models = await workspaceModels(active.id)
       return json({ ...account, spaces, active, info, models })
     }
     if (action !== "连接" || !active || !data.space) fail(400, "请选择工作区")
@@ -67,5 +64,5 @@ export function deviceAction(req: Request, action: string, data: Record<string, 
     )
     await log(active.id, account.email, "客户端连接", "D" + result.lastInsertRowid)
     return json({ pass })
-  }, action === "状态")
+  }, action === "状态" || action === "模型目录")
 }

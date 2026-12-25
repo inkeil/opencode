@@ -1,7 +1,57 @@
 import { homedir } from "node:os"
-import { mkdirSync } from "node:fs"
+import { mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
+import type { Profile } from "../profile"
 import { type Account, ClientError, origin, request, requireModel, type Summary } from "./account"
+
+function variants(profile: Profile) {
+  if (!profile.reasoning) return []
+  const levels = profile.efforts.filter((level) => level !== "none")
+  const ids = profile.toggle ? ["none", ...(levels.length ? levels : ["thinking"])] : profile.efforts
+  return ids.map((id) => {
+    const enabled = id !== "none"
+    const field = profile.toggleField
+    if (!profile.toggle || field === "reasoning_effort")
+      return { id, settings: { reasoningEffort: id === "thinking" ? "medium" : id } }
+    const settings = enabled && levels.length ? { reasoningEffort: id } : undefined
+    if (field === "thinking") return { id, settings, body: { thinking: { type: enabled ? "enabled" : "disabled" } } }
+    const body = { enable_thinking: enabled }
+    return { id, settings, body: field === "chat_template_kwargs" ? { chat_template_kwargs: body } : body }
+  })
+}
+
+function modelConfig({ name, profile }: Summary["models"][number]) {
+  if (!profile)
+    return {
+      name,
+      limit: { context: 32000, output: 4096 },
+      capabilities: { tools: true, input: ["text"], output: ["text"] },
+    }
+  return {
+    name,
+    limit: { context: profile.context, input: profile.inputLimit, output: profile.output },
+    capabilities: {
+      tools: profile.tools,
+      input: profile.input,
+      output: ["text"],
+      temperature: profile.temperature,
+      reasoning: { supported: profile.reasoning },
+    },
+    compatibility: {
+      reasoningField: profile.reasoningField === "none" ? undefined : profile.reasoningField,
+      maxTokensField: profile.maxTokensField === "auto" ? undefined : profile.maxTokensField,
+    },
+    variants: variants(profile),
+  }
+}
+
+function catalog(models: Summary["models"], preferred: string) {
+  const selected = models.find((m) => m.name === preferred) ?? models[0]
+  return JSON.stringify({
+    model: selected && "prism/" + selected.name,
+    providers: { prism: { models: Object.fromEntries(models.map((m) => [m.name, modelConfig(m)])) } },
+  })
+}
 
 function cli() {
   const binary = Bun.env.PRISM_CLI || Bun.which("opencode")
@@ -19,6 +69,7 @@ function cli() {
 }
 export async function connect(account: Account, data: Summary, desktop?: { home: string; demo: boolean }) {
   const active = requireModel(data)
+  const endpoint = origin
   const cmd = cli()
   const profile = new Bun.CryptoHasher("sha256")
     .update(JSON.stringify([desktop?.demo ? "demo" : origin, data.email, active.space]))
@@ -62,7 +113,7 @@ export async function connect(account: Account, data: Summary, desktop?: { home:
       const headers = new Headers({ authorization: "Bearer " + pass, "Content-Type": "application/json" })
       const nonce = req.headers.get("idempotency-key")
       if (nonce) headers.set("idempotency-key", nonce)
-      return fetch(origin + path, {
+      return fetch(endpoint + path, {
         method: "POST",
         headers,
         body: req.body,
@@ -71,9 +122,7 @@ export async function connect(account: Account, data: Summary, desktop?: { home:
       }).catch(() => new Response(null, { status: 502 }))
     },
   })
-  const model = "prism/" + active.model
   const config = {
-    model,
     policies: [
       { action: "provider.use", resource: "*", effect: "deny" },
       { action: "provider.use", resource: "prism", effect: "allow" },
@@ -81,38 +130,44 @@ export async function connect(account: Account, data: Summary, desktop?: { home:
     providers: {
       prism: {
         name: "棱镜",
-        package: "aisdk:@ai-sdk/openai-compatible",
+        package: "@opencode/ai/providers/openai-compatible",
         settings: { apiKey: capability, baseURL: relay.url.origin + "/v1" },
-        models: Object.fromEntries(
-          data.models.map((m) => [
-            m.name,
-            {
-              name: m.name,
-              limit: { context: 32000, output: 4096 },
-              capabilities: { tools: true, input: ["text"], output: ["text"] },
-            },
-          ]),
-        ),
       },
     },
   }
   const password = crypto.randomUUID()
-  const disconnect = async () => {
+  // OpenCode watches this file. Keep secrets in the small environment overlay,
+  // and isolate each process even when two clients share the same workspace.
+  const file = join(root, "models-" + crypto.randomUUID() + ".json")
+  let current = catalog(data.models, active.model)
+  let timer: ReturnType<typeof setInterval> | undefined
+  let closed = false
+  function stop() {
+    closed = true
+    clearInterval(timer)
     relay.stop(true)
-    await request("断开", { pass }, account).catch(() => {})
+    rmSync(file, { force: true })
+  }
+  const disconnect = async () => {
+    stop()
+    if (origin === endpoint) await request("断开", { pass }, account).catch(() => {})
   }
   const child = spawnServer()
   function spawnServer() {
     try {
+      writeFileSync(file, current, { mode: 0o600, flag: "wx" })
       return Bun.spawn([...cmd, "serve", "--stdio", "--port", "0"], {
-        env: { ...base, OPENCODE_PASSWORD: password, OPENCODE_CONFIG_CONTENT: JSON.stringify(config) },
+        env: {
+          ...base,
+          OPENCODE_PASSWORD: password,
+          OPENCODE_CONFIG: file,
+          OPENCODE_CONFIG_CONTENT: JSON.stringify(config),
+        },
         windowsHide: true,
         stdin: "pipe",
         stdout: "pipe",
         stderr: "inherit",
-        onExit: () => {
-          relay.stop(true)
-        },
+        onExit: stop,
       })
     } catch {
       void disconnect()
@@ -128,10 +183,42 @@ export async function connect(account: Account, data: Summary, desktop?: { home:
       readAddress(child.stdout),
       new Promise<never>((_, reject) => setTimeout(reject, 60000).unref()),
     ])
-    const args = ["--server", ready, "-m", model]
+    let version = 0
+    async function sync(latest?: Summary) {
+      if (closed || origin !== endpoint || (latest && latest.active?.id !== active.space)) return
+      const revision = ++version
+      const result =
+        latest ??
+        (await request<Pick<Summary, "models">>("模型目录", { space: active.space }, account).catch((err) =>
+          err.status === 401 || err.status === 403 ? { models: [] } : undefined,
+        ))
+      if (!result) return
+      const next = catalog(result.models, active.model)
+      if (next === current) return
+      // Defer changes while a turn is running. No project writes or forced restart.
+      const res = await fetch(new URL("/api/session/active", ready), {
+        headers: { authorization: "Basic " + btoa("opencode:" + password) },
+        redirect: "error",
+        signal: AbortSignal.timeout(3000),
+      })
+      if (!res.ok) return
+      const sessions = (await res.json()) as { data: Record<string, unknown> }
+      if (Object.keys(sessions.data).length) return
+      if (closed || revision !== version || origin !== endpoint) return
+      try {
+        writeFileSync(file + ".tmp", next, { mode: 0o600 })
+        renameSync(file + ".tmp", file)
+        current = next
+      } finally {
+        rmSync(file + ".tmp", { force: true })
+      }
+    }
+    timer = setInterval(() => void sync().catch(() => {}), 15000).unref()
+    const args = ["--server", ready, "-m", "prism/" + active.model]
     const env = { ...base, OPENCODE_SERVER_PASSWORD: password, OPENCODE_PASSWORD: password }
     return {
       close,
+      sync,
       ready,
       env,
       alive: () => child.exitCode === null,

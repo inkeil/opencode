@@ -1,6 +1,7 @@
 import { homedir } from "node:os"
 import { join } from "node:path"
 import { mkdirSync, renameSync, writeFileSync, unlinkSync, readFileSync } from "node:fs"
+import type { Profile } from "../profile"
 
 export type Account = { token: string; expires: number; space?: number; model?: string }
 type Space = { id: number; name: string; role: string }
@@ -8,7 +9,7 @@ export type Summary = {
   email: string
   spaces: Space[]
   active?: Space
-  models: { name: string; price: number }[]
+  models: { name: string; price: number; profile?: Profile }[]
   model?: string
   info?: {
     plan: string | null

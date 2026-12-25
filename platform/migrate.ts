@@ -40,6 +40,7 @@ const keys: Record<Table, string> = {
   providers: "name",
   provider_credentials: "name",
   models: "name",
+  model_profiles: "model",
   grants: "space,model",
   plans: "name",
   ledger: "id",
@@ -137,6 +138,8 @@ export async function transfer(source: Backend, target: Backend, backup: boolean
         phase = "表 " + table + " 结构或数据校验失败，请核对版本、权限和空间"
         const fields = await columns(target, table)
         const origin = await columns(source, table)
+        // A pre-profile installation has no overrides until its first updated startup.
+        if (table === "model_profiles" && !origin.length) continue
         if (!fields.length || origin.length !== fields.length || !fields.every((k) => origin.includes(k))) throw Error()
         const input = await scan(source, table, fields, target)
         const output = await scan(target, table, fields)

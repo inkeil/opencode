@@ -7,6 +7,9 @@
 !server.ts
 !provider.ts
 !catalog.ts
+!profile.ts
+!models-dev.json
+!model-test.ts
 !directory.ts
 !billing.ts
 !gateway.ts

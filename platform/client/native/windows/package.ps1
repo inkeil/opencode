@@ -24,7 +24,7 @@ $xaml = Join-Path $PSScriptRoot 'Login.xaml'
 $setup = Join-Path $PSScriptRoot 'setup.nsi'
 $sources = @(
     'server.ts', 'store.ts', 'database.ts', 'schema.ts', 'gateway.ts', 'provider.ts',
-    'catalog.ts', 'billing.ts', 'directory.ts', 'device.ts',
+    'catalog.ts', 'billing.ts', 'directory.ts', 'device.ts', 'profile.ts', 'models-dev.json', 'model-test.ts',
     'web\app.js', 'web\console.css', 'web\prism.svg', 'web\index.html'
     'client\account.ts', 'client\opencode.ts'
     'client\native\main.ts', 'client\native\demo.ts'

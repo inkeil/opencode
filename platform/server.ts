@@ -1,6 +1,7 @@
 import { dialect, transaction, rows, run, month, hash, secret, fail, log } from "./store"
 import { discover, providers } from "./provider"
-import { catalogAction } from "./catalog"
+import { catalogAction, catalog, matchModels } from "./catalog"
+import { testModel } from "./model-test"
 import { directory, directoryAction } from "./directory"
 import { billingAction, billingView } from "./billing"
 import { gateway } from "./gateway"
@@ -126,9 +127,15 @@ async function consoleApi(req: Request, ip: string, client = false) {
     return user
   }
   // Keep network requests and password hashing outside write transactions.
-  if (action === "拉取模型") {
+  if (action === "匹配模型") {
     if (!(await current()).root) fail(403, "需要平台管理员权限")
-    const result = await discover(data, req.signal)
+    return reply(await matchModels(data))
+  }
+  if (action === "拉取模型" || action === "测试模型能力") {
+    const actor = await current()
+    if (!actor.root) fail(403, "需要平台管理员权限")
+    const result =
+      action === "拉取模型" ? await discover(data, req.signal) : await testModel(data, actor.email, req.signal)
     if (!(await current()).root) fail(403, "需要平台管理员权限")
     return reply(result)
   }
@@ -203,9 +210,7 @@ async function consoleApi(req: Request, ip: string, client = false) {
           ? {
               database: dialect,
               providers: await providers(),
-              catalog: await rows(
-                `select m.*,(select count(*) from grants g where g.model=m.name) "grantCount" from models m order by m.name`,
-              ),
+              catalog: await catalog(),
               ...(await directory()),
             }
           : {}),

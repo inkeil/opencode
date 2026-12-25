@@ -1,6 +1,18 @@
 import { useEffect, useRef, useState } from "react"
 import { ArrowRight, Cable, Download, LoaderCircle, Plus, RefreshCw, Server } from "lucide-react"
 import { useConsole } from "./context"
+import { ModelTest } from "./ModelTest"
+import {
+  useProfiles,
+  initialDraft,
+  profileData,
+  resolve,
+  ProfileSettings,
+  ProfileSummary,
+  MatchStatus,
+  BatchPreview,
+  BatchSettings,
+} from "./Profiles"
 import { Button, Panel, Badge, Modal, Field, Search, Empty, Tabs, Notice, num } from "./ui"
 
 const enabled = (row) => (row && !row.enabled ? "停用" : "启用")
@@ -56,6 +68,12 @@ function ModelEditor({ row, provider, remote = "", onClose, onSaved }) {
   const used = new Set(s.catalog.map((x) => x.name))
   const [alias, setAlias] = useState(row?.name || (remote ? aliasFor(remote, used) : ""))
   const [custom, setCustom] = useState(false)
+  const [selected, select] = useState(row?.provider || provider || "")
+  const [upstream, setUpstream] = useState(row?.remote || remote)
+  const [draft, setDraft] = useState(() => initialDraft(row))
+  const lookup = useProfiles(selected, draft.manual ? [] : [upstream.trim()])
+  const match = lookup.matches?.[0]
+  const ready = !!selected && !!upstream.trim() && !!resolve(draft, match)
   const duplicate = !row && used.has(alias)
   const changed = useRef(false)
   async function close() {
@@ -69,20 +87,21 @@ function ModelEditor({ row, provider, remote = "", onClose, onSaved }) {
   }
   async function save(event) {
     event.preventDefault()
-    if (busy || duplicate) return
+    if (busy || duplicate || !ready) return
     const data = Object.fromEntries(new FormData(event.currentTarget))
     if (
       row &&
       !(await confirm({
         title: "保存模型",
-        body: "对「" + row.name + "」的路由、单价或状态所做的调整将影响已授权的 " + row.grantCount + " 个工作区。",
+        body:
+          "对「" + row.name + "」的路由、能力、单价或状态所做的调整将影响已授权的 " + row.grantCount + " 个工作区。",
         confirm: "保存",
       }))
     )
       return
     const result = await act(
       "保存模型",
-      { ...data, editing: row ? "1" : "0", price: String(Number(data.price)) },
+      { ...data, ...profileData(draft), editing: row ? "1" : "0", price: String(Number(data.price)) },
       row ? "已保存模型修改" : "模型已添加，请在「模型访问」中授权",
     )
     if (result) onSaved()
@@ -91,6 +110,7 @@ function ModelEditor({ row, provider, remote = "", onClose, onSaved }) {
   return (
     <Modal
       title={row ? "编辑模型" : remote ? "添加模型" : "手动录入模型"}
+      wide
       onClose={close}
       description={
         row ? "保留原有别名和工作区授权，可更换供应商和上游模型。" : "模型保存后，需在「模型访问」中为工作区授权。"
@@ -103,57 +123,78 @@ function ModelEditor({ row, provider, remote = "", onClose, onSaved }) {
         }}
       >
         <fieldset disabled={busy} className="space-y-4">
-          <Field label="供应商">
-            <select required name="provider" defaultValue={row?.provider || provider || ""}>
-              <option value="">请选择供应商</option>
-              {s.providers.map((p) => (
-                <option key={p.name} value={p.name}>
-                  {p.name} · {enabled(p)}
-                  {p.configured ? "" : " · 未配置"}
-                </option>
-              ))}
-            </select>
-          </Field>
-          <Field label="上游模型 ID" hint="须与供应商接口中的 ID 完全一致。">
-            <input
-              name="remote"
-              defaultValue={row?.remote || remote}
-              required
-              maxLength={100}
-              pattern=".*\S.*"
-              spellCheck={false}
-              placeholder="例如 org/model-v1"
-              onChange={(e) => {
-                const id = e.target.value.trim()
-                if (!row && !custom) setAlias(id ? aliasFor(id, used) : "")
-              }}
-            />
-          </Field>
-          <Field label="模型别名" hint="客户端调用时使用。仅限英文、数字、点、下划线和短横线。">
-            <AliasInput
-              name="name"
-              readOnly={!!row}
-              value={alias}
-              aria-invalid={duplicate}
-              onChange={(e) => {
-                setAlias(e.target.value)
-                setCustom(!!e.target.value)
-              }}
-            />
-          </Field>
-          {duplicate && <Notice tone="red">别名已存在，请修改别名或从目录编辑已有模型。</Notice>}
-          <div className="grid grid-cols-2 gap-3">
-            <Field label="点数 / 次">
-              <PriceInput name="price" defaultValue={row?.price ?? 1} />
+          <div className="grid items-start gap-3 sm:grid-cols-2">
+            <Field label="供应商">
+              <select
+                required
+                name="provider"
+                value={selected}
+                onChange={(e) => {
+                  select(e.target.value)
+                  if (!draft.manual) setDraft({})
+                }}
+              >
+                <option value="">请选择供应商</option>
+                {s.providers.map((p) => (
+                  <option key={p.name} value={p.name}>
+                    {p.name} · {enabled(p)}
+                    {p.configured ? "" : " · 未配置"}
+                  </option>
+                ))}
+              </select>
             </Field>
-            <StateSelect row={row} />
+            <Field label="上游模型 ID" hint="须与供应商接口中的 ID 完全一致。">
+              <input
+                name="remote"
+                value={upstream}
+                required
+                maxLength={100}
+                pattern=".*\S.*"
+                spellCheck={false}
+                placeholder="例如 org/model-v1"
+                onChange={(e) => {
+                  const id = e.target.value.trim()
+                  setUpstream(e.target.value)
+                  if (id !== upstream.trim() && !draft.manual) setDraft({})
+                  if (!row && !custom) setAlias(id ? aliasFor(id, used) : "")
+                }}
+              />
+            </Field>
+            <Field label="模型别名" hint="客户端调用时使用。仅限英文、数字、点、下划线和短横线。">
+              <AliasInput
+                name="name"
+                readOnly={!!row}
+                value={alias}
+                aria-invalid={duplicate}
+                onChange={(e) => {
+                  setAlias(e.target.value)
+                  setCustom(!!e.target.value)
+                }}
+              />
+            </Field>
+            <div className="grid grid-cols-2 gap-3">
+              <Field label="点数 / 次">
+                <PriceInput name="price" defaultValue={row?.price ?? 1} />
+              </Field>
+              <StateSelect row={row} />
+            </div>
           </div>
+          {duplicate && <Notice tone="red">别名已存在，请修改别名或从目录编辑已有模型。</Notice>}
+          <ProfileSettings
+            draft={draft}
+            onChange={(next) => {
+              changed.current = true
+              setDraft(next)
+            }}
+            match={match}
+            lookup={lookup}
+          />
         </fieldset>
-        <div className="modal-actions">
+        <div className="modal-actions sticky -bottom-5 -mb-5 bg-white pb-5 sm:-bottom-6 sm:-mb-6 sm:pb-6">
           <Button variant="secondary" disabled={busy} onClick={close}>
             取消
           </Button>
-          <Button type="submit" disabled={busy || duplicate}>
+          <Button type="submit" disabled={busy || duplicate || !ready}>
             {row ? "保存修改" : "保存模型"}
           </Button>
         </div>
@@ -202,6 +243,7 @@ export default function Catalog() {
       {dialog?.kind === "model" && (
         <ModelEditor row={dialog.row} provider={dialog.provider} onClose={close} onSaved={close} />
       )}
+      {dialog?.kind === "test" && <ModelTest row={dialog.row} onClose={close} />}
       {dialog?.kind === "provider" && <ProviderEditor row={dialog.row} onClose={close} onSaved={saved} />}
       {dialog?.kind === "import" && <ImportModels row={dialog.row} onClose={close} />}
     </div>
@@ -279,7 +321,7 @@ function Directory({ providers, open, related, onRemoved, access, filter, onFilt
       description={
         providers
           ? "接入 OpenAI 兼容服务，测试连接后可按需导入模型。"
-          : "客户端使用模型别名调用。路由和单价变更会影响所有已授权的工作区。"
+          : "客户端使用模型别名调用。模型能力、路由和单价变更会影响所有已授权的工作区。"
       }
       actions={
         <>
@@ -399,6 +441,12 @@ function Directory({ providers, open, related, onRemoved, access, filter, onFilt
                             <span className="sm:hidden">上游 ID　</span>
                             {row.remote}
                           </div>
+                          <ProfileSummary
+                            profile={row.profile}
+                            manual={row.profileMode === "manual"}
+                            source={row.profileSource}
+                            pinned={row.profilePinned}
+                          />
                         </td>
                         <td>
                           <span className="text-slate-500 sm:hidden">供应商　</span>
@@ -436,6 +484,16 @@ function Directory({ providers, open, related, onRemoved, access, filter, onFilt
                           >
                             <Download size={14} />
                             导入模型
+                          </Button>
+                        )}
+                        {!providers && (
+                          <Button
+                            size="sm"
+                            variant="link"
+                            disabled={busy || !row.enabled || !p?.enabled || !p.configured}
+                            onClick={() => open({ kind: "test", row })}
+                          >
+                            能力测试
                           </Button>
                         )}
                         <Button size="sm" variant="ghost" disabled={busy} onClick={() => edit(row)}>
@@ -771,9 +829,13 @@ function ImportModels({ row, onClose }) {
   const [query, search] = useState("")
   const [selection, setSelection] = useState([])
   const [review, setReview] = useState(false)
+  const [editing, setEditing] = useState(null)
+  const lookup = useProfiles(row.name, review ? selection.map((x) => x.remote) : [])
   const [single, setSingle] = useState(null)
   const [price, setPrice] = useState("1")
   const count = selection.length
+  const previews = lookup.matches?.map((match, index) => resolve(selection[index].draft, match))
+  const ready = previews?.every(Boolean)
   const selected = new Set(selection.map((x) => x.remote))
   const known = new Set(s.catalog.map((x) => x.name))
   const published = new Set(s.catalog.filter((m) => m.provider === row.name).map((m) => m.remote))
@@ -798,7 +860,7 @@ function ImportModels({ row, onClose }) {
       count &&
       !(await confirm({
         title: action,
-        body: "已选的 " + count + " 个模型，以及编辑过的别名和单价将被清空。",
+        body: "已选的 " + count + " 个模型，以及编辑过的别名、单价和能力将被清空。",
         confirm: action,
         danger: true,
       }))
@@ -826,7 +888,7 @@ function ImportModels({ row, onClose }) {
   }
   async function save(event) {
     event.preventDefault()
-    if (busy || !count || conflicts.size) return
+    if (busy || !count || conflicts.size || !ready) return
     if (
       !(await confirm({
         title: "批量导入模型",
@@ -842,7 +904,12 @@ function ImportModels({ row, onClose }) {
       }))
     )
       return
-    const models = selection.map((x) => ({ ...x, price: String(Number(x.price)) }))
+    const models = selection.map(({ remote, name, price, draft }) => ({
+      remote,
+      name,
+      price: String(Number(price)),
+      ...profileData(draft),
+    }))
     const saved = await act(
       "批量导入模型",
       { provider: row.name, models },
@@ -874,19 +941,29 @@ function ImportModels({ row, onClose }) {
             应用到全部
           </Button>
         </form>
+        <div className="mb-3 text-[13px] text-slate-600">
+          <MatchStatus lookup={lookup} />
+          {previews && (
+            <span role="status">
+              模型库匹配 {previews.filter((x) => x?.source).length} 个 · 使用默认值{" "}
+              {previews.filter((x, i) => x && !x.source && !selection[i].draft?.manual).length} 个 · 手动设置{" "}
+              {selection.filter((x) => x.draft?.manual).length} 个
+            </span>
+          )}
+        </div>
         <form onSubmit={save}>
           <div className="max-h-[44dvh] overflow-auto rounded-lg border border-slate-200">
             <table className="max-sm:block max-sm:min-w-0!">
               <thead className="sticky top-0 max-sm:sr-only">
                 <tr>
-                  <th>上游模型 ID</th>
+                  <th>上游模型 ID / 能力来源</th>
                   <th>模型别名</th>
                   <th>点数 / 次</th>
                   <th>操作</th>
                 </tr>
               </thead>
               <tbody className="max-sm:block">
-                {selection.map((x) => (
+                {selection.map((x, index) => (
                   <tr
                     key={x.remote}
                     className="max-sm:grid max-sm:grid-cols-[3fr_2fr] max-sm:gap-2 max-sm:border-b max-sm:border-slate-100 max-sm:p-3 max-sm:[&>td]:border-none max-sm:[&>td]:p-0!"
@@ -894,6 +971,7 @@ function ImportModels({ row, onClose }) {
                     <td>
                       <span className="text-slate-500 sm:hidden">上游 ID　</span>
                       <code>{x.remote}</code>
+                      <BatchPreview draft={x.draft} match={lookup.matches?.[index]} />
                     </td>
                     <td className="sm:min-w-44 max-sm:row-start-2 max-sm:min-w-0">
                       <span className="mb-1 block text-xs text-slate-500 sm:hidden">模型别名</span>
@@ -916,6 +994,15 @@ function ImportModels({ row, onClose }) {
                       />
                     </td>
                     <td className="max-sm:col-start-2 max-sm:row-start-1 max-sm:text-right">
+                      <Button
+                        size="sm"
+                        variant="link"
+                        aria-label={"调整能力 " + x.remote}
+                        disabled={busy || !lookup.matches}
+                        onClick={() => setEditing(index)}
+                      >
+                        调整能力
+                      </Button>
                       <Button size="sm" variant="ghost" disabled={busy} onClick={() => remove(x.remote)}>
                         移除
                       </Button>
@@ -934,11 +1021,22 @@ function ImportModels({ row, onClose }) {
             <Button disabled={busy} variant="secondary" onClick={() => setReview(false)}>
               返回选择
             </Button>
-            <Button disabled={busy || !!conflicts.size} type="submit">
+            <Button disabled={busy || !!conflicts.size || !ready} type="submit">
               确认导入 {count} 个模型
             </Button>
           </div>
         </form>
+        {editing !== null && (
+          <BatchSettings
+            item={selection[editing]}
+            match={lookup.matches[editing]}
+            onClose={() => setEditing(null)}
+            onApply={(draft) => {
+              edit(selection[editing], { draft })
+              setEditing(null)
+            }}
+          />
+        )}
       </Modal>
     )
   return (

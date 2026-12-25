@@ -1,5 +1,6 @@
 import { transaction, rows, run, month, fail, finish, hash } from "./store"
 import { connection } from "./provider"
+import { resolve } from "./profile"
 
 async function authorize(req: Request) {
   const pass = req.headers.get("authorization")?.match(/^Bearer (pc_[a-f0-9]{64})$/i)?.[1]
@@ -32,8 +33,18 @@ where g.space=? and m.enabled=1 and p.enabled=1`
 
 async function reserve(req: Request, name: string) {
   const key = await authorize(req)
-  const [model] = await rows<{ remote: string; provider: string; slot: string; price: number }>(
-    "select m.remote,m.provider,p.slot,m.price " + available + " and m.name=?",
+  const [model] = await rows<{
+    remote: string
+    provider: string
+    slot: string
+    price: number
+    source: string | null
+    snapshot: string | null
+  }>(
+    `select m.remote,m.provider,p.slot,m.price,mp.source,mp.profile as snapshot
+      from grants g join models m on m.name=g.model join providers p on p.name=m.provider
+      left join model_profiles mp on mp.model=m.name
+      where g.space=? and m.enabled=1 and p.enabled=1 and m.name=?`,
     key.space,
     name,
   )
@@ -76,7 +87,9 @@ async function reserve(req: Request, name: string) {
     -model.price,
     start,
   )
-  return { id: Number(charge.lastInsertRowid), upstream, remote: model.remote }
+  const { profile, profileMode, profileSource } = resolve({ ...model, url: upstream.url })
+  const output = profileMode === "manual" || profileSource ? profile.output : undefined
+  return { id: Number(charge.lastInsertRowid), upstream, remote: model.remote, profile, output }
 }
 
 export async function gateway(req: Request, path: string) {
@@ -132,22 +145,26 @@ export async function gateway(req: Request, path: string) {
   signal.addEventListener("abort", release, { once: true })
   try {
     signal.throwIfAborted()
+    // OpenCode can send tool definitions even if its model metadata disables tool use.
     const options = [
       "messages",
-      "tools",
-      "tool_choice",
-      "parallel_tool_calls",
-      "temperature",
+      ...(hold.profile.tools ? ["tools", "tool_choice", "parallel_tool_calls"] : []),
+      ...(hold.profile.temperature ? ["temperature"] : []),
       "top_p",
       "stop",
-      "max_tokens",
-      "max_completion_tokens",
       "response_format",
       "frequency_penalty",
       "presence_penalty",
       "seed",
       "reasoning_effort",
     ]
+    const field =
+      hold.profile.maxTokensField === "auto"
+        ? input.max_completion_tokens != null
+          ? "max_completion_tokens"
+          : "max_tokens"
+        : hold.profile.maxTokensField
+    const limit = input.max_completion_tokens ?? input.max_tokens
     const response = await fetch(hold.upstream.url + "/chat/completions", {
       method: "POST",
       redirect: "error",
@@ -158,6 +175,13 @@ export async function gateway(req: Request, path: string) {
       },
       body: JSON.stringify({
         ...Object.fromEntries(options.map((k) => [k, input[k]])),
+          [field]: hold.output && typeof limit === "number" ? Math.min(limit, hold.output) : limit,
+        enable_thinking: typeof input.enable_thinking === "boolean" ? input.enable_thinking : undefined,
+        thinking: ["enabled", "disabled"].includes(input.thinking?.type) ? { type: input.thinking.type } : undefined,
+        chat_template_kwargs:
+          typeof input.chat_template_kwargs?.enable_thinking === "boolean"
+            ? { enable_thinking: input.chat_template_kwargs.enable_thinking }
+            : undefined,
         model: hold.remote,
         stream: !!input.stream,
         stream_options: input.stream ? { include_usage: true } : undefined,
@@ -243,7 +267,7 @@ const endings = new Set([
   "tool_calls",
 ])
 
-function finished(choices: { error?: unknown; finish_reason?: string | null }[]) {
+export function finished(choices: { error?: unknown; finish_reason?: string | null }[]) {
   if (!Array.isArray(choices) || choices.length > 1 || choices[0]?.error) throw Error()
   const reason = choices[0]?.finish_reason
   if (reason == null) return false
@@ -251,7 +275,7 @@ function finished(choices: { error?: unknown; finish_reason?: string | null }[])
   return true
 }
 
-function usage(value: { total_tokens: number }) {
+export function usage(value: { total_tokens: number }) {
   if (!Number.isSafeInteger(value?.total_tokens) || value.total_tokens < 0) throw Error()
   return value.total_tokens
 }

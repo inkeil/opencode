@@ -90,10 +90,23 @@ if [[ $base != "$tip" ]]; then
     printf '%s\n' "$preview" >&2
     fail '合并预检失败，工作分支未改变。请核对冲突或 Git 版本'
   fi
+  refresh=0
+  if ! git diff --quiet "$head" "${preview%%$'\n'*}" -- packages/core/src/models-dev/snapshot.txt; then
+    refresh=1
+    echo '模型目录有更新，合并时将用 Bun 离线重建 platform/models-dev.json。'
+  fi
   if (( apply )); then
     check_worktree
     [[ $(git rev-parse HEAD) == "$head" ]] || fail '预检后 HEAD 已变化，请重新执行'
-    git merge --no-ff --no-edit --no-overwrite-ignore -m "chore(platform): merge upstream dev into $branch" "$tip"
+    if (( refresh )); then
+      command -v bun >/dev/null || fail '请安装 Bun 以更新模型目录'
+      git merge --no-ff --no-commit --no-overwrite-ignore -m "chore(platform): merge upstream dev into $branch" "$tip"
+      bun --no-env-file platform/sync-models.ts --from-index || fail '模型目录生成失败，合并尚未提交。请检查上游格式或用 git merge --abort 退出'
+      git add -- platform/models-dev.json
+      git commit --no-edit
+    else
+      git merge --no-ff --no-edit --no-overwrite-ignore -m "chore(platform): merge upstream dev into $branch" "$tip"
+    fi
     head=$(git rev-parse HEAD)
   fi
 else
