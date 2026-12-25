@@ -1,0 +1,313 @@
+import { useEffect, useState } from "react"
+import { Plus, ExternalLink } from "lucide-react"
+import { useConsole } from "./context"
+import { startLogin } from "./QuickLogin"
+import { Badge, Button, CopyValue, Field, Modal, Notice, Panel } from "./ui"
+
+const idPattern = "[a-z][a-z0-9\\-]{0,39}"
+const endpoints = [
+  ["authorizeUrl", "授权地址"],
+  ["tokenUrl", "令牌地址"],
+  ["userUrl", "用户信息地址"],
+]
+
+function Editor({ provider, callbackBase, onClose, onSave, busy }) {
+  const editing = !!provider.id
+  const [type, setType] = useState(provider.type || "github")
+  const [id, setId] = useState(provider.id || "github")
+  const [name, setName] = useState(provider.name || "GitHub")
+  const [error, setError] = useState("")
+  function changeType(value) {
+    setType(value)
+    setId(value === "github" ? "github" : "")
+    setName(value === "github" ? "GitHub" : "")
+  }
+  async function submit(e) {
+    e.preventDefault()
+    const data = Object.fromEntries(new FormData(e.currentTarget))
+    setError("")
+    try {
+      await onSave({ ...data, type, id, name: name.trim(), editing, enabled: !!data.enabled })
+    } catch (err) {
+      setError(err.message)
+    }
+  }
+  return (
+    <Modal
+      wide
+      title={editing ? "编辑登录方式" : "新增登录方式"}
+      description={
+        editing
+          ? "如需修改应用标识、端点或账号标识字段，请新增登录方式。"
+          : "先把回调地址填到授权平台的应用设置中，再填写应用凭据。"
+      }
+      onClose={onClose}
+    >
+      <form onSubmit={submit} className="space-y-3">
+        <div className="grid items-start gap-3 sm:grid-cols-3">
+          <Field label="类型">
+            <select value={type} disabled={editing} onChange={(e) => changeType(e.target.value)}>
+              <option value="github">GitHub</option>
+              <option value="oauth2">通用 OAuth 2.0</option>
+            </select>
+          </Field>
+          <Field label="标识" hint="小写字母开头，可含数字和短横线">
+            <input
+              value={id}
+              onChange={(e) => setId(e.target.value)}
+              required
+              readOnly={editing}
+              maxLength={40}
+              pattern={idPattern}
+            />
+          </Field>
+          <Field label="显示名称">
+            <input
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              required
+              maxLength={50}
+              placeholder="例如企业账号"
+            />
+          </Field>
+        </div>
+        <div>
+          <p className="mb-1.5 text-[13px] font-medium text-slate-700">回调地址</p>
+          {new RegExp("^" + idPattern + "$").test(id) ? (
+            <CopyValue value={callbackBase + id + "/callback"} />
+          ) : (
+            <p className="text-[13px] text-slate-500">填写有效的标识后显示回调地址</p>
+          )}
+        </div>
+        <div key={type} className="grid gap-3 sm:grid-cols-2">
+          <Field label="Client ID">
+            <input
+              name="clientId"
+              defaultValue={provider.clientId}
+              autoComplete="off"
+              required
+              readOnly={editing}
+              maxLength={255}
+              pattern="[!-~]+"
+            />
+          </Field>
+          <Field label="Client Secret">
+            <input
+              name="clientSecret"
+              type="password"
+              autoComplete="new-password"
+              maxLength={4096}
+              pattern="[!-~]+"
+              placeholder={provider.configured ? "留空保留现有密钥" : "请输入应用密钥"}
+              required={!provider.configured}
+            />
+          </Field>
+        </div>
+        {type === "oauth2" && (
+          <>
+            <Notice>
+              授权平台需支持 PKCE S256、表单提交密钥（client_secret_post）和 Bearer
+              令牌读取用户信息。请填写无查询参数和片段的 HTTPS 地址。
+            </Notice>
+            <div className="grid gap-3 sm:grid-cols-2">
+              {endpoints.map(([key, label]) => (
+                <Field key={key} label={label} className={key === "userUrl" ? "sm:col-span-2" : ""}>
+                  <input
+                    name={key}
+                    type="url"
+                    defaultValue={provider[key]}
+                    placeholder="https://"
+                    required
+                    readOnly={editing}
+                    maxLength={2048}
+                    pattern="https://[^?#]+"
+                  />
+                </Field>
+              ))}
+              <Field label="授权范围（Scope）" hint="多个范围请用空格分隔">
+                <input name="scope" defaultValue={provider.scope} maxLength={500} />
+              </Field>
+              <Field label="用户唯一标识字段" hint="使用稳定的用户 ID，不能用邮箱、姓名或登录名">
+                <input
+                  name="subjectField"
+                  defaultValue={provider.subjectField || "sub"}
+                  required
+                  readOnly={editing}
+                  maxLength={64}
+                  pattern="[A-Za-z_][A-Za-z0-9_\-]*"
+                />
+              </Field>
+            </div>
+          </>
+        )}
+        <label className="inline-flex items-center gap-2 text-[13px]">
+          <input type="checkbox" name="enabled" defaultChecked={provider.enabled ?? true} />
+          启用后在登录页显示
+        </label>
+        {error && <Notice tone="red">{error}</Notice>}
+        <div className="modal-actions">
+          <Button variant="secondary" disabled={busy} onClick={onClose}>
+            取消
+          </Button>
+          <Button type="submit" disabled={busy}>
+            {busy ? "正在保存" : "保存"}
+          </Button>
+        </div>
+      </form>
+    </Modal>
+  )
+}
+
+export default function LoginMethods() {
+  const { s, call, confirm, toast, busy } = useConsole()
+  const [data, setData] = useState(null)
+  const [draft, setDraft] = useState(null)
+  const [pending, setPending] = useState(false)
+  const [error, setError] = useState("")
+  const disabled = pending || busy
+  async function load() {
+    setError("")
+    try {
+      setData(await call("登录方式"))
+    } catch (err) {
+      setError(err.message)
+    }
+  }
+  useEffect(() => {
+    load()
+  }, [s])
+
+  async function save(action, fields) {
+    setPending(true)
+    try {
+      await call(action, fields)
+      setDraft(null)
+      toast("登录方式已更新")
+      await load()
+    } finally {
+      setPending(false)
+    }
+  }
+  async function update(provider, action) {
+    const { id, name } = provider
+    const body = {
+      解绑: "解绑后，你将无法再使用这个账号快捷登录。请确保你仍可通过邮箱和密码登录。",
+      停用: "所有用户将无法再使用此方式登录或绑定。已有绑定保留，重新启用后可继续使用。",
+      删除: "将从平台删除此登录方式及应用凭据。仍有账号绑定时无法删除。",
+    }[action]
+    if (body && !(await confirm({ title: action + " " + name, body, danger: true, confirm: action }))) return
+    try {
+      if (action === "绑定") {
+        setPending(true)
+        await startLogin(id, "bind", call)
+      } else if (action === "启用" || action === "停用") {
+        await save("登录方式状态", { id, enabled: action === "启用" })
+      } else await save(action + "登录方式", { id })
+    } catch (err) {
+      setPending(false)
+      toast(err.message, "error")
+    }
+  }
+
+  if (error)
+    return (
+      <Notice tone="red">
+        {error}{" "}
+        <Button variant="link" size="sm" onClick={load}>
+          重新加载登录方式
+        </Button>
+      </Notice>
+    )
+  if (!data)
+    return (
+      <p role="status" className="text-slate-500">
+        正在加载登录方式
+      </p>
+    )
+  const personal = data.providers.filter((p) => p.bound || p.enabled)
+  const admin = s.user.root && data.admin
+  if (!admin && !personal.length) return null
+  return (
+    <>
+      <Panel title="我的快捷登录" description="绑定后即可通过对应账号登录控制台和桌面端。请只绑定你本人控制的账号。">
+        {!personal.length && <p className="px-5 pb-5 text-slate-500">暂无启用的登录方式</p>}
+        {personal.map((p) => (
+          <div
+            key={p.id}
+            className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 px-5 py-3"
+          >
+            <div className="flex min-w-0 flex-wrap items-center gap-2">
+              <span className="font-medium wrap-anywhere">{p.name}</span>
+              <Badge tone={p.bound ? "green" : "gray"}>{p.bound ? "已绑定" : "未绑定"}</Badge>
+              {!p.enabled && <Badge tone="amber">平台已停用</Badge>}
+            </div>
+            <Button variant="secondary" disabled={disabled} onClick={() => update(p, p.bound ? "解绑" : "绑定")}>
+              {!p.bound && <ExternalLink size={14} />}
+              {p.bound ? "解绑" : "绑定"}
+            </Button>
+          </div>
+        ))}
+      </Panel>
+      {!!admin && (
+        <Panel
+          title="平台登录方式"
+          description="配置适用于全平台。用户需先登录已有账号并完成绑定，快捷登录不会创建新账号。"
+          actions={
+            <Button disabled={disabled} onClick={() => setDraft({})}>
+              <Plus size={15} />
+              新增登录方式
+            </Button>
+          }
+        >
+          {data.providers.map((p) => (
+            <div
+              key={p.id}
+              className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 px-5 py-4"
+            >
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-medium wrap-anywhere">{p.name}</span>
+                  <Badge tone={p.enabled ? "green" : "gray"}>{p.enabled ? "已启用" : "已停用"}</Badge>
+                </div>
+                <p className="mt-1 text-xs wrap-anywhere text-slate-500">
+                  {p.type === "github" ? "GitHub" : "OAuth 2.0"} · {p.id} · {p.configured ? "已配置密钥" : "未配置密钥"}
+                </p>
+              </div>
+              <div className="flex gap-2">
+                <Button size="sm" variant="secondary" disabled={disabled} onClick={() => setDraft(p)}>
+                  编辑
+                </Button>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  disabled={disabled}
+                  onClick={() => update(p, p.enabled ? "停用" : "启用")}
+                >
+                  {p.enabled ? "停用" : "启用"}
+                </Button>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className="text-red-700"
+                  disabled={disabled}
+                  onClick={() => update(p, "删除")}
+                >
+                  删除
+                </Button>
+              </div>
+            </div>
+          ))}
+        </Panel>
+      )}
+      {!!admin && draft && (
+        <Editor
+          provider={draft}
+          callbackBase={data.callbackBase}
+          onClose={() => !pending && setDraft(null)}
+          onSave={(fields) => save("保存登录方式", fields)}
+          busy={disabled}
+        />
+      )}
+    </>
+  )
+}

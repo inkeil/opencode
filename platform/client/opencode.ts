@@ -68,12 +68,12 @@ function cli() {
     join(dir, "src/index.ts"),
   ]
 }
-export async function connect(account: Account, data: Summary, desktop?: { home: string; demo: boolean }) {
+export async function connect(account: Account, data: Summary, desktop?: { home: string }) {
   const active = requireModel(data)
   const endpoint = origin
   const cmd = cli()
   const profile = new Bun.CryptoHasher("sha256")
-    .update(JSON.stringify([desktop?.demo ? "demo" : origin, data.email, active.space]))
+    .update(JSON.stringify([origin, data.email, active.space]))
     .digest("hex")
   const root = join(desktop?.home ?? join(homedir(), ".prism"), "profiles", profile)
   mkdirSync(root, { recursive: true, mode: 0o700 })

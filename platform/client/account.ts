@@ -24,13 +24,15 @@ export type Summary = {
     tokens: number
   }
 }
-function address(input: string) {
+export function address(input: string) {
   const url = URL.parse(input)
   if (
     !url ||
     url.href !== url.origin + "/" ||
-    !(url.protocol === "https:" ||
-      (url.protocol === "http:" && ["127.0.0.1", "localhost", "[::1]"].includes(url.hostname)))
+    !(
+      url.protocol === "https:" ||
+      (url.protocol === "http:" && ["127.0.0.1", "localhost", "[::1]"].includes(url.hostname))
+    )
   )
     throw Error("请使用 HTTPS 站点或本机 HTTP 地址，不含 /v1")
   return url.origin
@@ -82,30 +84,45 @@ export class ClientError extends Error {
   }
 }
 export async function request<T>(action: string, data: object, account?: Account): Promise<T> {
-  const res = await fetch(origin + "/api/experimental/client/action", {
+  return send<T>(origin, action, data, account)
+}
+async function send<T>(issuer: string, action: string, data: object, account?: Account): Promise<T> {
+  const res = await fetch(issuer + "/api/experimental/client/action", {
     method: "POST",
     redirect: "error",
     signal: AbortSignal.timeout(15000),
     headers: {
-      origin,
+      origin: issuer,
       "content-type": "application/json",
       ...(account ? { authorization: "Bearer " + account.token } : {}),
     },
     body: JSON.stringify({ action, ...data }),
   }).catch(() => {
-    throw new ClientError("无法连接 " + origin + "，请检查平台地址和网络")
+    throw new ClientError("无法连接 " + issuer + "，请检查平台地址和网络")
   })
   const body = await res.json().catch(() => null)
-  if (res.status === 401 && account && saved()?.token === account.token) forget()
+  if (res.status === 401 && issuer === origin && account && saved()?.token === account.token) forget()
   if (!res.ok || !body) throw new ClientError(body?.error?.message || "平台响应异常", res.status)
   return body
 }
-export async function login(email: string, password: string) {
+// Cancellation can race a token response after the user switches servers.
+export async function discard(issuer: string, account: Account) {
+  await send(issuer, "退出", {}, account).catch(() => {})
+}
+export async function login(account: Account) {
+  const issuer = origin
   const old = saved()
-  const account = await request<Account>("登录", { email, password })
-  save(account)
-  if (old) await request("退出", {}, old).catch(() => {})
-  return summary(account)
+  try {
+    const data = await request<Summary>("状态", {}, account)
+    const model = data.models[0]?.name
+    if (origin !== issuer || saved()?.token !== old?.token) throw new ClientError("登录已变更，请刷新", 401)
+    save({ token: account.token, expires: account.expires, space: data.active?.id, model })
+    if (old && old.token !== account.token) await discard(issuer, old)
+    return { ...data, model }
+  } catch (err) {
+    if (old?.token !== account.token) await discard(issuer, account)
+    throw err
+  }
 }
 export async function logout() {
   const account = saved()

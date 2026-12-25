@@ -29,7 +29,9 @@ if ($LASTEXITCODE -ne 0) { throw "打包失败，退出码 $LASTEXITCODE" }
 
 脚本读取 `desktop\opencode-cli.version`，核对 `opencode-cli.exe --version`、仓库根 `package.json` 的版本和 Bun 版本，再编译 `Prism.cs` 和 `Login.cs`，将 WPF 页面 `Login.xaml` 作为资源嵌入 `Prism.exe`。CLI 的版本检查也会写日志，脚本为它单独设置 XDG 目录。每次构建都会打印并保留 `STAGE=<Tools>\build-<GUID>\stage`，可直接运行该目录的 `Prism.exe` 验证。`files.nsh` 与 `stage` 同级，按构建时的实际清单逐一卸载文件、移除空目录。成功后核对终端的 `OUTPUT` 和 `SHA256`。
 
-`desktop` 会整体打包，只能放解压出的官方程序文件。平台代码通过 `package.ps1` 的 `$sources` 白名单复制。临时目录、平台数据库、个人账号文件和仓库的开发依赖不在白名单中。安装程序和启动器未签名。每次重打包都要重新核对成品哈希。
+`desktop` 会整体打包，只能放解压出的官方程序文件。平台代码通过 `package.ps1` 的 `$sources` 白名单复制，包含 `client\oauth.ts`、账号与模型接入、原生启动器和插件。新版安装包不再带本机演示服务。请检查 `stage` 中没有服务端源码、个人账号文件、平台数据库、密钥或构建机上的配置。安装程序和启动器未签名。每次重打包都要重新核对成品哈希。
+
+先按[平台登录与授权说明](../../../README.md#登录与授权)部署支持授权码和 PKCE 的服务端与控制台，再分发客户端。GitHub 和通用 OAuth 2.0 的应用凭据只在控制台配置。增删或启停快捷登录方式无需重打客户端。浏览器回调使用本机随机端口，无需注册自定义 URI 协议。
 
 ## 从零准备 2.6.7
 
@@ -102,7 +104,9 @@ Copy-Item -LiteralPath '.\packages\desktop\apps\desktop\assets\icon-dev\icon.ico
 
 - 双击安装包，默认安装在 `%LOCALAPPDATA%\Programs\OpenCode Prism`。用户可选空目录，升级时使用原目录。退出正在运行的客户端及后台任务后再升级。
 - 静默安装用下方命令。`/D=` 必须是最后一个参数，使用绝对路径，即使路径有空格也不要再给目录加内层引号。静默模式不启动客户端。
-- 从桌面或开始菜单打开 OpenCode Prism，选择“一键体验”进入本机模拟，再发送“演示文件查找”。查看工具记录和 `/prism` 面板中的用量。此测试不验证在线模型。真实账号另需可访问的棱镜服务、授权的工作区和有效套餐。
+- 从桌面或开始菜单打开 OpenCode Prism，确认首屏只有服务地址和「在浏览器中登录」入口。在服务地址中填写与 `PLATFORM_ORIGIN` 一致的地址。确认「重新打开浏览器」「复制授权链接」和「取消登录」可用，取消或拒绝后能从客户端重试。
+- 在本机浏览器核对平台和账号，点击「允许授权」。返回启动器检查工作区、模型和用量。升级安装时，用相同的平台地址、平台邮箱和工作区核对原有对话。旧版 HTTP 控制台首次使用需重新登录。
+- 有授权模型、有效套餐及余额时，点击「进入 OpenCode」，输入 `/prism` 检查用量与退出登录。确认退出后返回启动器。验证问答会调用配置的模型并可能产生费用。
 - 通过 Windows“已安装的应用”卸载，或关闭客户端后执行安装目录内的 `Uninstall.exe /S`。核对两处快捷方式已移除，`%LOCALAPPDATA%\OpenCode Prism\User Data` 与用户项目保留。不要将用户目录或数据库交付给其他人。
 
 ```powershell
@@ -113,4 +117,4 @@ if ($install.ExitCode -ne 0) { throw "安装失败，退出码 $($install.ExitCo
 
 ## 同步上游后
 
-先按 [上游同步说明](../../../UPSTREAM.md) 核对所用提交和根版本号。为新版本新建工具目录。优先使用同版本官方已校验的 Windows x64 便携归档，直接解压至 `desktop`。若改从安装器提取，参考 [上游打包脚本](../../../../packages/desktop/apps/installer/scripts/package.ps1) 重新确认内嵌归档的边界和校验值，不复用 2.6.7 的偏移。同步核对 Bun 版本、许可证、CLI 参数、桌面插件接口及 `$sources`。打包后至少复验全新安装、原目录升级、模拟会话和保留数据卸载。
+先按 [上游同步说明](../../../UPSTREAM.md) 核对所用提交和根版本号。为新版本新建工具目录。优先使用同版本官方已校验的 Windows x64 便携归档，直接解压至 `desktop`。若改从安装器提取，参考 [上游打包脚本](../../../../packages/desktop/apps/installer/scripts/package.ps1) 重新确认内嵌归档的边界和校验值，不复用 2.6.7 的偏移。同步核对 Bun 版本、许可证、CLI 参数、桌面插件接口及 `$sources`。打包后至少复验全新安装、浏览器授权、原目录升级后恢复历史和保留数据卸载。

@@ -199,6 +199,17 @@ export async function verifyCredentials(db: Backend) {
   const entries = await db.rows<{ name: string; url: string; sealed: string }>(
     "select name,url,sealed from provider_credentials",
   )
+  // Read-only backups can predate external sign-in.
+  const login =
+    db.config.engine === "sqlite"
+      ? "select 1 from sqlite_master where type='table' and name='login_providers'"
+      : "select 1 from information_schema.tables where table_schema=current_schema() and table_name='login_providers'"
+  if ((await db.rows(login)).length)
+    entries.push(
+      ...(await db.rows<(typeof entries)[number]>(
+        "select 'oauth:' || id as name, config as url, sealed from login_providers",
+      )),
+    )
   if (!entries.length) return
   const key =
     Bun.env.PLATFORM_MASTER_KEY || readFileSync(Bun.env.PLATFORM_MASTER_KEY_FILE || path + ".key", "utf8").trim()

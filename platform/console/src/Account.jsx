@@ -1,6 +1,8 @@
 import { useState } from "react"
 import { Mail, LockKeyhole, Eye, EyeOff, ArrowRight, LoaderCircle, Plus, Globe2, Monitor } from "lucide-react"
 import { useConsole } from "./context"
+import { QuickLogin, useQuickLogin } from "./QuickLogin"
+import LoginMethods from "./LoginMethods"
 import { Button, Badge, CopyValue, Modal, Panel, Field, Empty, Notice, Search, date } from "./ui"
 
 function PrismArt() {
@@ -51,13 +53,7 @@ function PrismArt() {
     </svg>
   )
 }
-export function Login({ error }) {
-  const { act, busy } = useConsole()
-  const [visible, show] = useState(false)
-  function submit(e) {
-    e.preventDefault()
-    act("登录", Object.fromEntries(new FormData(e.currentTarget)), "")
-  }
+export function LoginLayout({ children, wide }) {
   return (
     <main className="grid min-h-dvh bg-white md:grid-cols-[46%_1fr]">
       <div className="artwork hidden flex-col justify-between p-10 text-white md:flex xl:p-16">
@@ -75,68 +71,102 @@ export function Login({ error }) {
         <div className="text-xs tracking-wider text-emerald-50/60">OpenCode Prism</div>
       </div>
       <div className="flex items-center justify-center p-6">
-        <div className="w-full max-w-[360px]">
+        <div className={wide ? "w-full max-w-[420px]" : "w-full max-w-[360px]"}>
           <div className="mb-10 flex items-center gap-2 text-lg font-semibold md:hidden">
             <img src="/prism.svg" className="size-8" alt="" />
             棱镜 Prism
           </div>
-          <h1 className="text-[28px] font-semibold tracking-tight">登录控制台</h1>
-          <p className="mt-2 mb-8 text-slate-500">使用平台账号进入你的工作区</p>
-          <form onSubmit={submit} className="space-y-5">
-            <Field label="邮箱">
-              <div className="relative">
-                <Mail size={17} className="absolute top-3.5 left-3 text-slate-400" />
-                <input
-                  type="email"
-                  autoComplete="username"
-                  name="email"
-                  className="h-11 pl-10"
-                  required
-                  maxLength={100}
-                  placeholder="请输入账号邮箱"
-                />
-              </div>
-            </Field>
-            <Field label="密码">
-              <div className="relative">
-                <LockKeyhole size={17} className="absolute top-3.5 left-3 text-slate-400" />
-                <input
-                  type={visible ? "text" : "password"}
-                  autoComplete="current-password"
-                  name="password"
-                  className="h-11 px-10"
-                  required
-                  maxLength={256}
-                  placeholder="请输入密码"
-                />
-                <button
-                  type="button"
-                  aria-label={visible ? "隐藏密码" : "显示密码"}
-                  className="icon-btn absolute top-1.5 right-1.5"
-                  onClick={() => show(!visible)}
-                >
-                  {visible ? <EyeOff size={17} /> : <Eye size={17} />}
-                </button>
-              </div>
-            </Field>
-            {error && <Notice tone="red">{error}</Notice>}
-            <Button type="submit" className="mt-1 h-11 w-full text-[15px]" disabled={busy}>
-              {busy ? (
-                <>
-                  <LoaderCircle size={17} className="animate-spin" />
-                  正在登录
-                </>
-              ) : (
-                <>
-                  登录 <ArrowRight size={17} />
-                </>
-              )}
-            </Button>
-          </form>
-          <p className="mt-6 text-center text-[13px] text-slate-500">没有账号或忘记密码？请联系平台管理员</p>
+          {children}
         </div>
       </div>
     </main>
+  )
+}
+
+export function Login({ error }) {
+  const { act, busy } = useConsole()
+  const quick = useQuickLogin()
+  return (
+    <LoginLayout>
+      <h1 className="text-[28px] font-semibold tracking-tight">登录控制台</h1>
+      <p className="mt-2 mb-8 text-slate-500">使用平台账号进入你的工作区</p>
+      <LoginForm
+        error={quick.error || error}
+        busy={busy || !!quick.pending}
+        submitting={busy}
+        pending={quick.pending}
+        onStart={quick.start}
+        onLogin={(data) => {
+          quick.setError("")
+          act("登录", data, "")
+        }}
+      />
+    </LoginLayout>
+  )
+}
+
+export function LoginForm({ error, busy, submitting, pending, onStart, onLogin }) {
+  const [visible, show] = useState(false)
+  function submit(e) {
+    e.preventDefault()
+    if (!busy) onLogin(Object.fromEntries(new FormData(e.currentTarget)))
+  }
+  return (
+    <>
+      <form onSubmit={submit} className="space-y-5">
+        <Field label="邮箱">
+          <div className="relative">
+            <Mail size={17} className="absolute top-3.5 left-3 text-slate-400" />
+            <input
+              type="email"
+              autoComplete="username"
+              name="email"
+              className="h-11 pl-10"
+              required
+              maxLength={100}
+              placeholder="请输入账号邮箱"
+            />
+          </div>
+        </Field>
+        <Field label="密码">
+          <div className="relative">
+            <LockKeyhole size={17} className="absolute top-3.5 left-3 text-slate-400" />
+            <input
+              type={visible ? "text" : "password"}
+              autoComplete="current-password"
+              name="password"
+              className="h-11 px-10"
+              required
+              maxLength={256}
+              placeholder="请输入密码"
+            />
+            <button
+              type="button"
+              aria-label={visible ? "隐藏密码" : "显示密码"}
+              className="icon-btn absolute top-1.5 right-1.5"
+              onClick={() => show(!visible)}
+            >
+              {visible ? <EyeOff size={17} /> : <Eye size={17} />}
+            </button>
+          </div>
+        </Field>
+        {error && <Notice tone="red">{error}</Notice>}
+        <Button type="submit" className="mt-1 h-11 w-full text-[15px]" disabled={busy}>
+          {submitting ? (
+            <>
+              <LoaderCircle size={17} className="animate-spin" />
+              正在登录
+            </>
+          ) : (
+            <>
+              登录 <ArrowRight size={17} />
+            </>
+          )}
+        </Button>
+      </form>
+      <QuickLogin busy={busy} pending={pending} onStart={onStart} />
+      <p className="mt-6 text-center text-[13px] text-slate-500">没有账号或忘记密码？请联系平台管理员</p>
+    </>
   )
 }
 
@@ -192,6 +222,7 @@ export function Settings() {
           ))}
         </div>
       </Panel>
+      <LoginMethods />
       <Panel
         title="登录会话"
         actions={

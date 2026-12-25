@@ -3,8 +3,18 @@ const key = location.hash.slice(1) || sessionStorage.getItem("window")
 sessionStorage.setItem("window", key)
 history.replaceState(null, "", "/")
 let active
+let timer
 function render(view) {
-  const data = view.data
+  const pending = view.data?.authorization
+  const data = pending ? undefined : view.data
+  byId("authorize").hidden = !!pending
+  byId("pending").hidden = !pending
+  if (pending) {
+    byId("reopen").href = pending.url
+    const until = new Date(pending.expires).toLocaleTimeString()
+    byId("deadline").textContent = "请在 " + until + " 前完成授权，登录后此窗口会自动更新。"
+    timer = setTimeout(() => call("status"), 1000)
+  } else byId("reopen").removeAttribute("href")
   byId("url").textContent = view.origin
   byId("console").href = view.origin
   byId("login").hidden = !!data
@@ -12,7 +22,6 @@ function render(view) {
   byId("account").textContent = data?.email || ""
   if (!data) {
     active = undefined
-    byId("credentials").reset()
     byId("task").reset()
     byId("answer").textContent = ""
     return
@@ -56,8 +65,10 @@ function render(view) {
   }
 }
 async function call(action, fields = {}) {
+  clearTimeout(timer)
+  const polling = action === "status" && !byId("pending").hidden
   byId("error").textContent = ""
-  byId("status").textContent = ["send", "native"].includes(action) ? "正在运行 OpenCode…" : "正在同步…"
+  if (!polling) byId("status").textContent = ["send", "native"].includes(action) ? "正在运行 OpenCode…" : "正在同步…"
   byId("shell").inert = true
   try {
     const res = await fetch("/action", {
@@ -72,9 +83,14 @@ async function call(action, fields = {}) {
       }),
     })
     const result = await res.json()
-    if (res.status === 401) render(result)
+    if (res.status === 401 || (!res.ok && polling)) render(result)
     if (!res.ok) throw Error(result.error || "请通过启动器重新打开窗口")
     render(result)
+    if (result.data?.authorization) {
+      byId("status").textContent = ""
+      if (action === "login") window.open(result.data.authorization.url, "_blank", "noopener,noreferrer")
+      return
+    }
     byId("status").textContent =
       action === "native"
         ? "启动请求已发送，切换工作区后请重启原生窗口"
@@ -92,14 +108,11 @@ async function call(action, fields = {}) {
     byId("shell").inert = false
   }
 }
-for (const [form, action] of [
-  ["credentials", "login"],
-  ["task", "send"],
-]) {
-  byId(form).onsubmit = (e) => {
-    e.preventDefault()
-    call(action, Object.fromEntries(new FormData(e.target)))
-  }
+byId("authorize").onclick = () => call("login")
+byId("cancel").onclick = () => call("cancel")
+byId("task").onsubmit = (e) => {
+  e.preventDefault()
+  call("send", Object.fromEntries(new FormData(e.target)))
 }
 byId("space").onchange = (e) => call("select", { space: Number(e.target.value), model: "" })
 byId("model").onchange = (e) => call("select", { model: e.target.value })

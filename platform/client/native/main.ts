@@ -1,36 +1,50 @@
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
-import { ClientError, current, login, logout, nativeSession, origin, saved, summary, type Summary } from "../account"
+import { address, ClientError, current, login, logout, nativeSession, origin, request, saved, summary, type Summary } from "../account"
+import { authorize } from "../oauth"
 import { connect } from "../opencode"
-import { startDemo } from "./demo"
 
 type Service = Awaited<ReturnType<typeof connect>>
-type Demo = Awaited<ReturnType<typeof startDemo>>
 type Input = Record<string, unknown>
 
 const home = Bun.env.PRISM_HOME!
 const desktop = Bun.env.PRISM_DESKTOP!
-const address = join(home, "address.txt")
-const state: { demo?: Demo; service?: Service; next?: Service; returning?: boolean } = {}
-nativeSession("http://127.0.0.1")
+const addressFile = join(home, "address.txt")
+const fallback = "http://127.0.0.1:8787"
+const state: { service?: Service; next?: Service; returning?: boolean } = {}
+let flow: ReturnType<typeof authorize> | undefined
+nativeSession(fallback)
 
 function lastAddress() {
-  return Bun.file(address).size ? readFileSync(address, "utf8").trim() : ""
+  try {
+    return address(readFileSync(addressFile, "utf8").trim())
+  } catch {
+    return fallback
+  }
+}
+
+async function cancel() {
+  const pending = flow
+  if (!pending) return
+  flow = undefined
+  pending.cancel()
+  // A callback can finish between the last poll and a cancel or window close.
+  const account = await pending.result.catch(() => undefined)
+  if (account) await request("退出", {}, account).catch(() => {})
 }
 
 async function signOut() {
   try {
+    await cancel()
     await logout()
   } finally {
     // Always drop the local token, including when the server is unreachable.
-    nativeSession("http://127.0.0.1")
-    state.demo?.close()
-    state.demo = undefined
+    nativeSession(fallback)
   }
 }
 
 async function enter(data: Summary) {
-  const service = await connect(current(), data, { home, demo: !!state.demo })
+  const service = await connect(current(), data, { home })
   if (!service.alive()) {
     await service.close()
     throw new ClientError("本机 OpenCode 服务未能保持连接，请重试")
@@ -59,22 +73,34 @@ async function account(input: Input) {
   await enter(data)
 }
 
-async function signIn(input: Input) {
-  if (saved()) throw new ClientError("请先退出当前账户")
-  try {
-    if (input.origin === "demo") {
-      state.demo = await startDemo()
-      nativeSession(state.demo.origin)
-      const data = await login(state.demo.email, state.demo.password)
-      await enter(data)
-      return
-    }
-    if (typeof input.origin !== "string" || typeof input.email !== "string" || typeof input.password !== "string")
-      throw new ClientError("请填写平台地址、邮箱和密码")
+// Only the launcher can start or poll a browser login. The Rune bridge below
+// calls account() directly and cannot access the authorization URL or token.
+async function command(input: Input) {
+  if (input.action === "cancel") {
+    await cancel()
+    return {}
+  }
+  if (input.action === "login") {
+    if (saved()) throw new ClientError("请先退出当前账户")
+    if (typeof input.origin !== "string") throw new ClientError("请填写服务地址")
+    await cancel()
     nativeSession(input.origin)
-    const data = await login(input.email, input.password)
-    writeFileSync(address, origin, { mode: 0o600 })
-    return data
+    flow = authorize(origin)
+    return { authorization: { url: flow.url, expires: flow.expires } }
+  }
+  if (input.action !== "poll") return { data: await account(input) }
+  if (!flow) throw new ClientError("登录请求已失效，请重新登录")
+  const pending = flow
+  flow = undefined
+  const accountToken = pending.poll()
+  if (!accountToken) {
+    flow = pending
+    return { waiting: true }
+  }
+  try {
+    const data = await login(accountToken)
+    writeFileSync(addressFile, origin, { mode: 0o600 })
+    return { data }
   } catch (err) {
     await signOut().catch(() => {})
     throw err
@@ -85,8 +111,6 @@ function message(err: unknown) {
   return err instanceof ClientError ? err.message : "操作失败，请检查客户端和服务状态"
 }
 
-// Only the Windows client can sign in, over its private stdio pipes. Rune is never
-// started in an unpaired state and the plugin never receives the user's password.
 async function run() {
   console.log("LOGIN " + JSON.stringify({ origin: lastAddress() }))
   for await (const line of console) {
@@ -94,10 +118,10 @@ async function run() {
     try {
       const input = JSON.parse(line)
       if (input.action === "quit") break
-      const data = input.action === "login" ? await signIn(input) : await account(input)
-      console.log("RESULT " + JSON.stringify({ data, running: !!state.next }))
+      const reply = await command(input)
+      console.log("RESULT " + JSON.stringify({ ...reply, running: !!state.next }))
     } catch (err) {
-      console.log("RESULT " + JSON.stringify({ error: message(err), expired: !saved() }))
+      console.log("RESULT " + JSON.stringify({ error: message(err), expired: !saved(), running: false }))
       continue
     }
     if (!state.next) continue
@@ -138,7 +162,7 @@ async function showWorkspace(service: Service) {
         req.headers.get("x-prism") !== key
       ) return new Response(null, { status: 403 })
       const result = (data?: Summary, error?: string) =>
-        Response.json({ data, error, origin: state.demo ? "demo" : origin, running: true },
+        Response.json({ data, error, running: true },
           { headers: { "Cache-Control": "no-store" } })
       if (busy || state.next || state.returning) return result(undefined, "切换中，请先关闭原工作区窗口")
       busy = true

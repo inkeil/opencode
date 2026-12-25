@@ -1,6 +1,5 @@
-import { createInterface } from "node:readline/promises"
-import { Writable } from "node:stream"
 import { ClientError, current, login, logout, origin, summary, type Summary } from "./account"
+import { authorize } from "./oauth"
 import { connect } from "./opencode"
 
 function display(data: Summary) {
@@ -39,34 +38,18 @@ function display(data: Summary) {
     data.models.map((x) => (data.model === x.name ? "*" : "") + x.name + " (" + x.price + " 点/次)").join("  ") || "无",
   )
 }
-async function password() {
-  if (!process.stdin.isTTY) return (await Bun.stdin.text()).replace(/\r?\n$/, "")
-  const rl = createInterface({
-    input: process.stdin,
-    output: new Writable({
-      write(_data, _encoding, done) {
-        done()
-      },
-    }),
-    terminal: true,
-  })
-  process.stderr.write("密码（输入隐藏） ")
-  try {
-    return await rl.question("")
-  } finally {
-    rl.close()
-    console.error()
-  }
-}
 async function main() {
   const [command, ...args] = Bun.argv.slice(2)
   if (command === "desktop") {
     const { desktop } = await import("./desktop")
     return desktop()
   }
-  if (command === "login" && args[0]) {
-    console.error("登录", origin)
-    return display(await login(args[0], await password()))
+  if (command === "login") {
+    const flow = authorize(origin)
+    console.error("请在 5 分钟内使用本机浏览器打开链接并授权，按 Ctrl+C 取消。请勿分享链接。\n" + flow.url)
+    process.once("SIGINT", flow.cancel)
+    const account = await flow.result.finally(() => process.off("SIGINT", flow.cancel))
+    return display(await login(account))
   }
   if (command === "logout") {
     await logout()
@@ -90,7 +73,7 @@ async function main() {
     }
     return
   }
-  console.log("棱镜 · OpenCode v2\nlogin 邮箱 | status | use 工作区ID [模型] | run 提问 | tui | desktop | logout")
+  console.log("棱镜 · OpenCode v2\nlogin | status | use 工作区ID [模型] | run 提问 | tui | desktop | logout")
 }
 main().catch((err) => {
   console.error(err instanceof ClientError ? err.message : "客户端启动失败，请检查可执行文件和本地权限")

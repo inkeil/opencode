@@ -179,21 +179,46 @@
           <StackPanel x:Name="LoginPanel">
             <Label Content="服务地址" Target="{Binding ElementName=Address}"/>
             <TextBox x:Name="Address" Style="{StaticResource Field}" Tag="https://prism.example.com"
-                     AutomationProperties.Name="服务地址" InputMethod.IsInputMethodEnabled="False"/>
-            <Label Content="邮箱" Target="{Binding ElementName=Email}"/>
-            <TextBox x:Name="Email" Style="{StaticResource Field}" Tag="name@example.com"
-                     AutomationProperties.Name="邮箱" InputMethod.IsInputMethodEnabled="False"/>
-            <Label Content="密码" Target="{Binding ElementName=Password}"/>
-            <PasswordBox x:Name="Password" Style="{StaticResource Field}" AutomationProperties.Name="密码"/>
-            <Button x:Name="Login" Style="{StaticResource Primary}" Content="登录"/>
-            <Grid Margin="0,13">
-              <Border Height="1" Background="#E6E8EB"/>
-              <TextBlock Text="或" Foreground="{StaticResource Muted}" FontSize="12" HorizontalAlignment="Center"
-                         Background="White" Padding="14,0"/>
-            </Grid>
-            <Button x:Name="Demo" Content="一键体验"/>
-            <TextBlock Text="无需账号，使用本机模拟模型" TextAlignment="Center" TextWrapping="Wrap"
-                       FontSize="12" Foreground="{StaticResource Muted}" Margin="0,9,0,0"/>
+                     AutomationProperties.Name="服务地址" InputMethod.IsInputMethodEnabled="False" MaxLength="2048"/>
+            <StackPanel x:Name="StartPanel">
+              <TextBlock Text="请确认服务地址可信，授权后在此选择工作区。" TextWrapping="Wrap"
+                         FontSize="13" LineHeight="20" Foreground="{StaticResource Muted}" Margin="0,-6,0,12"/>
+              <Button x:Name="Login" Style="{StaticResource Primary}" AutomationProperties.Name="在浏览器中登录">
+                <StackPanel Orientation="Horizontal">
+                  <TextBlock Text="在浏览器中登录"/>
+                  <Path Margin="9,0,0,0" VerticalAlignment="Center" Stroke="White" StrokeThickness="1.5"
+                        StrokeLineJoin="Round" Data="M6,2 H1 V14 H13 V9 M8,1 H14 V7 M14,1 L6,9"/>
+                </StackPanel>
+              </Button>
+            </StackPanel>
+            <StackPanel x:Name="WaitingPanel" Visibility="Collapsed">
+              <Border Padding="14,12" Background="#F4F6F9" CornerRadius="8" Margin="0,0,0,12">
+                <StackPanel>
+                  <Grid>
+                    <Grid.ColumnDefinitions>
+                      <ColumnDefinition Width="*"/>
+                      <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Text="等待浏览器授权" FontWeight="SemiBold"/>
+                    <TextBlock x:Name="Remaining" Grid.Column="1" Foreground="{StaticResource Accent}"
+                               FontWeight="SemiBold" AutomationProperties.Name="授权剩余时间"/>
+                  </Grid>
+                  <TextBlock Text="请在这台电脑的浏览器中确认登录。保持此窗口打开，授权成功后将自动显示工作区。"
+                             FontSize="13" TextWrapping="Wrap" Foreground="{StaticResource Muted}" LineHeight="20"
+                             Margin="0,6,0,0"/>
+                </StackPanel>
+              </Border>
+              <Button x:Name="Reopen" Style="{StaticResource Primary}" Content="重新打开浏览器"/>
+              <Grid Margin="0,10,0,0">
+                <Grid.ColumnDefinitions>
+                  <ColumnDefinition Width="*"/>
+                  <ColumnDefinition Width="10"/>
+                  <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
+                <Button x:Name="CopyLink" Content="复制授权链接"/>
+                <Button x:Name="CancelLogin" Content="取消登录" Grid.Column="2"/>
+              </Grid>
+            </StackPanel>
           </StackPanel>
           <StackPanel x:Name="WorkspacePanel" Visibility="Collapsed">
             <TextBlock x:Name="Identity" Foreground="{StaticResource Muted}" TextAlignment="Center"

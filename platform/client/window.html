@@ -15,11 +15,14 @@
       <section id="login" hidden>
         <h1>登录工作区</h1>
         <p id="url"></p>
-        <form id="credentials" method="post">
-          <label>邮箱<input type="email" autocomplete="username" name="email" required /></label>
-          <label>密码<input type="password" autocomplete="current-password" name="password" required /></label>
-          <button>登录并获取模型</button>
-        </form>
+        <button id="authorize">在浏览器中登录 ↗</button>
+        <div id="pending" hidden>
+          <p id="deadline" role="status"></p>
+          <div class="bar">
+            <a id="reopen" target="_blank" rel="noopener noreferrer">打开授权页 ↗</a>
+            <button class="soft" id="cancel">取消登录</button>
+          </div>
+        </div>
       </section>
       <div id="home" hidden>
         <div class="bar">

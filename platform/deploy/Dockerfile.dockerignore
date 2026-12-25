@@ -5,6 +5,8 @@
 !migrate.ts
 !store.ts
 !server.ts
+!oauth.ts
+!identity.ts
 !provider.ts
 !catalog.ts
 !profile.ts

@@ -24,7 +24,9 @@ import {
   LoaderCircle,
   PanelLeft,
 } from "lucide-react"
-import { ConsoleContext, useConsole } from "./context"
+import { ConsoleContext, request, useConsole } from "./context"
+import Authorize from "./Authorize"
+import { loginResult } from "./QuickLogin"
 import { Modal, Button } from "./ui"
 import { Login, Settings, Keys } from "./Account"
 import Overview from "./Overview"
@@ -201,7 +203,7 @@ function Shell({ logout, loading }) {
   )
 }
 
-function App() {
+function App({ result }) {
   const [s, setState] = useState()
   const [tab, setTab] = useState(fromHash)
   const [busy, setBusy] = useState(false)
@@ -239,25 +241,14 @@ function App() {
     history.replaceState(null, "", location.pathname)
   }
   async function call(action, data = {}, signal) {
-    const response = await fetch("/api/experimental/console/action", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action, space, ...data }),
-      signal: signal || AbortSignal.timeout(30000),
-      redirect: "error",
-    }).catch((err) => {
-      throw signal?.aborted ? err : new Error("无法连接服务，请检查网络后重试")
-    })
-    if (response.status === 401 && action !== "登录") {
+    try {
+      return await request(action, { space, ...data }, signal)
+    } catch (err) {
+      if (err.status !== 401 || action === "登录") throw err
       reset()
       if (s) setLoginError("会话已过期，请重新登录")
       throw Error("请重新登录")
     }
-    const result = await response.json().catch(() => {
-      throw Error("服务响应异常，请稍后重试")
-    })
-    if (!response.ok) throw Object.assign(Error(result.error?.message || "请求失败"), { status: response.status })
-    return result
   }
   function locate(page, id, replace = false) {
     const url = "#/" + pages[page][0] + (id ? "?space=" + id : "")
@@ -292,7 +283,11 @@ function App() {
     }
   }
   useEffect(() => {
-    read({}, routeSpace())
+    read({}, routeSpace()).then((account) => {
+      if (!result) return
+      if (!account) setLoginError(result.success ? "请允许本站使用 Cookie 后重新登录" : result.message)
+      else if (result.message) toast(result.message, result.success ? undefined : "error")
+    })
   }, [])
   useEffect(() => {
     const back = () => {
@@ -400,4 +395,7 @@ function App() {
     </ConsoleContext.Provider>
   )
 }
-createRoot(document.getElementById("app")).render(<App />)
+const result = loginResult()
+createRoot(document.getElementById("app")).render(
+  location.pathname === "/oauth/authorize" ? <Authorize result={result} /> : <App result={result} />,
+)

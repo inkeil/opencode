@@ -7,7 +7,7 @@ module.exports = plugin.defineWindow((ctx) => {
   const system = ctx.GetService("System")
   const i18n = ctx.GetService("I18n")
   const changed = ctx.CreateSignal()
-  const state = { data: null, demo: false, initial: null, pending: "", error: "", leaving: false }
+  const state = { data: null, initial: null, pending: "", error: "", leaving: false }
 
   async function request(input) {
     if (state.pending || state.leaving) return
@@ -32,7 +32,6 @@ module.exports = plugin.defineWindow((ctx) => {
       if (input.action === "logout" || input.action === "enter") {
         state.initial = null
         state.data = null
-        state.demo = false
         state.leaving = true
         dialog.Close()
         return
@@ -40,11 +39,9 @@ module.exports = plugin.defineWindow((ctx) => {
       if (!result.data) {
         state.error = "当前登录已失效，请返回登录页重新登录。"
         state.data = null
-        state.demo = false
         return
       }
       state.data = result.data
-      state.demo = result.origin === "demo"
       if (!state.initial) {
         // Selection changes the next launch. The current server stays on its original model.
         state.initial = { space: state.data.active?.id, model: state.data.model }
@@ -52,10 +49,7 @@ module.exports = plugin.defineWindow((ctx) => {
     } catch {
       state.error = "无法连接棱镜客户端，请重试。若仍无法连接，请重新启动客户端。"
     } finally {
-      if (input.action === "status" && state.error) {
-        state.data = null
-        state.demo = false
-      }
+      if (input.action === "status" && state.error) state.data = null
       state.pending = ""
       changed.Fire()
     }
@@ -190,7 +184,6 @@ module.exports = plugin.defineWindow((ctx) => {
         ui.icon("cube", { size: 18, color: "accent" }),
         ui.text("棱镜工作区", { size: 16, weight: "semibold", color: "text-strong" }),
       ]
-      if (state.data && state.demo) header.push(ui.badge({ text: "本机演示", variant: "accent" }))
       header.push(ui.spacer())
       if (state.data) {
         header.push(ui.iconButton({

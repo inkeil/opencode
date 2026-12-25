@@ -1,7 +1,8 @@
 import { mkdtempSync, mkdirSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { ClientError, current, login, logout, origin, requireModel, saved, summary } from "./account"
+import { ClientError, current, discard, login, logout, origin, requireModel, saved, summary } from "./account"
+import { authorize } from "./oauth"
 import { connect } from "./opencode"
 
 function launch(url: string) {
@@ -28,18 +29,38 @@ export function desktop() {
     ["/style.css", "../style.css"],
   ])
   const state: { busy: boolean; service?: Awaited<ReturnType<typeof connect>>; identity?: string } = { busy: false }
+  let flow: ReturnType<typeof authorize> | undefined
+  async function cancel() {
+    const pending = flow
+    flow = undefined
+    if (!pending) return
+    pending.cancel()
+    const account = await pending.result.catch(() => undefined)
+    if (account) await discard(origin, account)
+  }
   async function stop() {
     const service = state.service
     state.service = undefined
     await service?.close()
   }
   async function action(input: Record<string, unknown>) {
-    if (input.action === "logout" || input.action === "login") {
+    if (input.action === "logout" || input.action === "cancel") {
+      await cancel()
       await stop()
       if (input.action === "logout") return logout()
-      if (typeof input.email !== "string" || typeof input.password !== "string")
-        throw new ClientError("请输入账号和密码")
-      return login(input.email, input.password)
+      return
+    }
+    if (input.action === "login" && !saved()) {
+      await stop()
+      flow ??= authorize(origin)
+    }
+    if (flow && (input.action === "login" || input.action === "status")) {
+      const pending = flow
+      flow = undefined
+      const account = pending.poll()
+      if (account) return login(account)
+      flow = pending
+      return { authorization: { url: pending.url, expires: pending.expires } }
     }
     if (!saved()) {
       await stop()
@@ -56,7 +77,7 @@ export function desktop() {
     const identity = JSON.stringify([account.token, data.active?.id, data.model])
     if (identity !== state.identity || !state.service?.alive()) await stop()
     else await state.service.sync(data)
-    if (input.action === "status") return data
+    if (input.action === "status" || input.action === "login") return data
     if (input.space !== data.active?.id || input.model !== data.model || input.email !== data.email)
       throw new ClientError("账号或授权已变更，请刷新后确认模型")
     if (!["send", "native"].includes(String(input.action))) throw new ClientError("未知操作")
@@ -139,6 +160,7 @@ export function desktop() {
   for (const signal of ["SIGINT", "SIGTERM"])
     process.once(signal, async () => {
       server.stop(true)
+      await cancel()
       await stop()
       process.exit()
     })

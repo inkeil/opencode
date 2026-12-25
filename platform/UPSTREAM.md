@@ -33,6 +33,14 @@ bun --no-env-file platform/sync-models.ts --check
 
 客户端通过 [Prism 档位插件](client/variants/index.js) 接入上游 `experimental.model.resolve`。升级 CLI 时核对该钩子和 `ctx.model.list()` 的返回结构，并确认 Windows 安装包包含插件目录。验收时先用有明确推理档位的模型建立会话，再移除该档位。原会话重开及目录热更新后，下一轮均应使用默认档位，其他有效档位和撤权结果应保持不变。
 
+## 复核登录与打包
+
+Prism 的浏览器授权逻辑位于 `platform/`。服务端 `oauth.ts` 处理客户端授权码，`identity.ts` 处理第三方登录和账号绑定。Windows 启动器、源码桌面和 CLI 复用 `client/oauth.ts`。这些功能独立于上游模型供应商的 OAuth 登录。
+
+1. 若更新了控制台，请在 `platform/console` 重建 `platform/web`。核对 Docker 和 Windows 便携版服务端都包含这两份服务端模块及新版静态资源。[Windows 客户端打包脚本](client/native/windows/package.ps1) 应包含 `client/oauth.ts` 和插件，保持服务端代码、数据库及应用密钥在安装包之外。
+2. 先升级[平台服务](README.md#登录与授权)，再升级[客户端](client/README.md)。验证浏览器拒绝、取消、超时后可以重试，授权成功才显示工作区，退出后可以切换账号。对启用的快捷登录方式，检查已有绑定能登录、未绑定账号得到提示。
+3. 核对上游 `--server`、`--plugin-dir` 及 Rune 插件接口。进入工作区后查看 `/prism`，确认同一平台、账号、工作区的升级前对话仍可见，其他账号或工作区不能从当前窗口访问。按[安装与验收说明](client/native/windows/WINDOWS.md#安装与验收)复测安装包。
+
 ## Codex Cloud 只能读取自己的 fork 时
 
 先在 GitHub 的 `inkeil/opencode` 仓库切换到 `dev`，用 **Sync fork → Update branch** 快进同步。若提示分叉或丢弃提交，停止操作并检查差异。

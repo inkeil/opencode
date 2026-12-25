@@ -52,7 +52,7 @@ async function masterKey(): Promise<Buffer> {
   const path = file || dbPath + ".key"
   try {
     if (!Bun.env.PLATFORM_MASTER_KEY && !file && !existsSync(path)) {
-      const stored = await rows("select 1 from provider_credentials limit 1")
+      const stored = await rows("select 1 from provider_credentials union all select 1 from login_providers limit 1")
       if (master) return master
       if (stored.length) fail(503, "请恢复供应商加密密钥")
       if (dbPath === ":memory:" && dialect === "sqlite") return (master = randomBytes(32))
@@ -68,7 +68,7 @@ async function masterKey(): Promise<Buffer> {
   }
 }
 
-async function seal(name: string, credentials: Credentials) {
+export async function seal(name: string, credentials: Credentials) {
   const iv = randomBytes(12)
   const cipher = createCipheriv("aes-256-gcm", await masterKey(), iv)
   cipher.setAAD(Buffer.from(JSON.stringify([name, credentials.url])))
@@ -84,6 +84,10 @@ export async function connection(name: string): Promise<Credentials> {
   if (!row) fail(404, "供应商不存在")
   if (row.url === null) return environment(row.slot)
   return unseal(name, address(row.url), row.sealed!, await masterKey())
+}
+
+export async function loginSecret(id: string, config: string, sealed: string) {
+  return unseal("oauth:" + id, config, sealed, await masterKey()).key
 }
 
 function unseal(name: string, url: string, sealed: string, secret: Buffer) {

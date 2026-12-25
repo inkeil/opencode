@@ -6,12 +6,32 @@ import { directory, directoryAction } from "./directory"
 import { billingAction, billingView } from "./billing"
 import { gateway } from "./gateway"
 import { deviceAction } from "./device"
+import { account as actorFor, desktopRequest, desktopAction, exchange, newSession } from "./oauth"
+import { identityAction, begin, callbackResponse } from "./identity"
 
 const origin = new URL(Bun.env.PLATFORM_ORIGIN || "http://127.0.0.1:8787")
 const secure = origin.protocol === "https:"
-if (!secure && !["localhost", "127.0.0.1"].includes(origin.hostname)) throw Error("外部访问需要 HTTPS")
+if (
+  origin.username ||
+  origin.password ||
+  origin.search ||
+  origin.hash ||
+  origin.pathname !== "/" ||
+  (!secure && (origin.protocol !== "http:" || !["localhost", "127.0.0.1"].includes(origin.hostname)))
+)
+  throw Error("外部访问需要 HTTPS")
 // Local installations on different ports share the same browser cookie jar.
-const cookie = secure ? "__Host-agent" : origin.port === "8787" ? "agent" : "agent-" + origin.port
+const cookie = secure ? "__Host-agent" : "prism-console-" + origin.port
+function sessionCookie(token: string) {
+  return (
+    cookie +
+    "=" +
+    token +
+    "; HttpOnly; SameSite=Strict; Max-Age=" +
+    (token ? 43200 : 0) +
+    (secure ? "; Secure; Path=/" : "; Path=/api/experimental/console")
+  )
+}
 const validEmail = (email: string) =>
   email.length <= 100 &&
   /^[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*$/.test(
@@ -41,19 +61,9 @@ const attempts = new Map<string, number>()
 setInterval(() => attempts.clear(), 60000).unref()
 function reply(data: unknown, token?: string) {
   const headers = new Headers({ "cache-control": "no-store" })
-  if (token !== undefined)
-    headers.set(
-      "set-cookie",
-      cookie +
-        "=" +
-        token +
-        "; Path=/; HttpOnly; SameSite=Strict; Max-Age=" +
-        (token ? 43200 : 0) +
-        (secure ? "; Secure" : ""),
-    )
+  if (token !== undefined) headers.set("set-cookie", sessionCookie(token))
   return Response.json(data, { headers })
 }
-type User = { email: string; root: number }
 async function consoleApi(req: Request, ip: string, client = false) {
   if (
     req.method !== "POST" ||
@@ -75,8 +85,22 @@ async function consoleApi(req: Request, ip: string, client = false) {
     return value
   }
   const action = field("action")
-  if (client && action !== "登录") return deviceAction(req, action, data)
+  if (client) {
+    if (action === "登录") fail(400, "请升级 Prism 客户端并通过浏览器登录")
+    return deviceAction(req, action, data)
+  }
   const sid = hash(new Bun.CookieMap(req.headers.get("cookie") || "").get(cookie) || "")
+  if (action === "授权信息" || action === "桌面授权")
+    return reply(await desktopAction(action, data, sid, origin.origin))
+  if (action === "快捷登录列表")
+    return reply({ providers: await rows("select id,name from login_providers where enabled=1 order by id") })
+  if (action === "发起快捷登录") {
+    const key = "oauth:" + ip
+    const n = (attempts.get(key) || 0) + 1
+    attempts.set(key, n)
+    if (n > 120) fail(429, "尝试次数过多，请稍后重试")
+    return begin(data, sid, origin.origin)
+  }
   if (action === "登录") {
     const email = field("email").toLowerCase()
     for (const k of ["ip:" + ip, "user:" + email]) {
@@ -100,11 +124,7 @@ async function consoleApi(req: Request, ip: string, client = false) {
           .length
       )
         fail(401, "密码已修改")
-      const token = secret()
-      const expires = Date.now() + 43200000
-      await run("insert into sessions values(?,?,?)", (client ? "client:" : "") + hash(token), email, expires)
-      await log(0, email, action, client ? "OpenCode 客户端" : "控制台")
-      return client ? reply({ token, expires }) : reply({}, token)
+      return reply({}, await newSession(email, "控制台"))
     })
   }
   if (action === "退出") {
@@ -116,13 +136,7 @@ async function consoleApi(req: Request, ip: string, client = false) {
     })
   }
   async function current() {
-    const user = (
-      await rows<User>(
-        "select u.email,u.root from sessions s join users u using(email) where u.status='正常' and hash=? and expires>?",
-        sid,
-        Date.now(),
-      )
-    )[0]
+    const user = await actorFor(sid)
     if (!user) fail(401, "请重新登录")
     return user
   }
@@ -149,6 +163,8 @@ async function consoleApi(req: Request, ip: string, client = false) {
   }
   return transaction(async () => {
     const user = await current()
+    const identity = await identityAction(action, data, user, origin.origin)
+    if (identity) return reply(identity)
     const email = user.email
     const spaces = await rows<{ id: number; name: string; role: string }>(
       `select s.id,s.name,case when ?=1 then '平台管理员' else m.role end role from spaces s left join members m on m.space=s.id and m.email=? where s.status='正常' and (?=1 or m.email is not null) order by s.id`,
@@ -371,14 +387,32 @@ export const server = Bun.serve({
     if (path === "/api/experimental/client/action")
       return consoleApi(req, server.requestIP(req)?.address || "local", true)
     if (path === "/api/experimental/console/action") return consoleApi(req, server.requestIP(req)?.address || "local")
-    if (["/", "/app.js", "/console.css", "/prism.svg"].includes(path))
-      return new Response(Bun.file(import.meta.dir + "/web" + (path === "/" ? "/index.html" : path)), {
-        headers: {
-          "Content-Security-Policy": "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
-          "X-Content-Type-Options": "nosniff",
-          "Cache-Control": "no-store",
+    if (path === "/oauth/token") return exchange(req)
+    if (path.startsWith("/oauth/providers/")) return callbackResponse(req, origin.origin, sessionCookie)
+    if (path === "/oauth/authorize") {
+      if (req.method !== "GET") fail(405, "请通过浏览器打开授权页面")
+      desktopRequest(new URL(req.url).search)
+    }
+    if (["/", "/oauth/authorize", "/app.js", "/console.css", "/prism.svg"].includes(path))
+      return new Response(
+        Bun.file(import.meta.dir + "/web" + (path === "/" || path === "/oauth/authorize" ? "/index.html" : path)),
+        {
+          headers: {
+            "Content-Security-Policy":
+              "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+            "X-Content-Type-Options": "nosniff",
+            "Referrer-Policy": "no-referrer",
+            ...(!secure && (path === "/" || path === "/oauth/authorize")
+              ? {
+                  "set-cookie":
+                    (origin.port === "8787" ? "agent" : "agent-" + origin.port) +
+                    "=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0",
+                }
+              : {}),
+            "Cache-Control": "no-store",
+          },
         },
-      })
+      )
     return new Response(null, { status: 404 })
   },
   error(err) {

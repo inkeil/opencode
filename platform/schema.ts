@@ -1,6 +1,15 @@
 // Use one table definition for both engines, including the order of legacy columns.
 const definition = `
 create table if not exists users(email text primary key, password text, root integer default 0,status text not null default '正常');
+create table if not exists login_providers(
+ id text primary key, name text not null, config text not null, scope text not null,
+ sealed text not null, enabled integer not null, revision text not null
+);
+create table if not exists login_identities(
+ provider text not null references login_providers(id), subject text not null,
+ email text not null references users(email) on delete cascade,
+ primary key(provider,subject), unique(provider,email)
+);
 create table if not exists sessions(hash text primary key,email text references users,expires integer);
 create table if not exists spaces(id integer primary key,name text unique,budget integer default 0,balance integer default 0 check(balance between 0 and 9000000000000),plan text,expires integer default 0,quota integer default 0,used integer default 0 check(used between 0 and quota),status text not null default '正常');
 create table if not exists members(space integer references spaces,email text references users,role text,budget integer default 0,primary key(space,email));
@@ -31,6 +40,8 @@ create index if not exists events on audit(space,id);
 `
 export const tables = [
   "users",
+  "login_providers",
+  "login_identities",
   "spaces",
   "members",
   "removed_budgets",

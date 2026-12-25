@@ -10,13 +10,19 @@
   margin: 12vh auto;
   padding: 32px;
 }
-#credentials,
+#login .bar {
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 0;
+}
+#url {
+  overflow-wrap: anywhere;
+}
 #task {
   display: grid;
   gap: 16px;
   margin: 20px 0;
 }
-#credentials label,
 #task label {
   min-width: 0;
 }

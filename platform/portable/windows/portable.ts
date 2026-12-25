@@ -41,8 +41,10 @@ function verifySQLite() {
         stop("现有数据库缺少管理员，请恢复完整备份。")
       // provider.ts imports the writable store. Authenticate its envelopes before migrations run.
       if (db.query("select 1 from sqlite_master where type='table' and name='provider_credentials'").get()) {
+        const login = db.query("select 1 from sqlite_master where type='table' and name='login_providers'").get()
         const entries = db.query<{ name: string; url: string; sealed: string }, []>(
-          "select name,url,sealed from provider_credentials",
+          "select name,url,sealed from provider_credentials" +
+            (login ? " union all select 'oauth:' || id, config, sealed from login_providers" : ""),
         )
         try {
           for (const row of entries.all()) {

@@ -31,6 +31,8 @@ type Table = (typeof tables)[number]
 type Row = Record<string, Param>
 const keys: Record<Table, string> = {
   users: "email",
+  login_providers: "id",
+  login_identities: "provider,subject",
   spaces: "id",
   members: "space,email",
   removed_budgets: "space,email",
@@ -63,7 +65,7 @@ async function columns(db: Backend, table: Table) {
 async function scan(db: Backend, table: Table, fields: string[], target?: Backend) {
   const order = keys[table]
     .split(",")
-    .map((x) => (db.local || ["id", "space"].includes(x) ? x : x + ' collate "C"'))
+    .map((x) => (db.local || (table !== "login_providers" && ["id", "space"].includes(x)) ? x : x + ' collate "C"'))
     .join(",")
   const hash = createHash("sha256")
   let count = 0
@@ -138,8 +140,8 @@ export async function transfer(source: Backend, target: Backend, backup: boolean
         phase = "表 " + table + " 结构或数据校验失败，请核对版本、权限和空间"
         const fields = await columns(target, table)
         const origin = await columns(source, table)
-        // A pre-profile installation has no overrides until its first updated startup.
-        if (table === "model_profiles" && !origin.length) continue
+        // Read-only backups may predate model profiles or external sign-in.
+        if (["model_profiles", "login_providers", "login_identities"].includes(table) && !origin.length) continue
         if (!fields.length || origin.length !== fields.length || !fields.every((k) => origin.includes(k))) throw Error()
         const input = await scan(source, table, fields, target)
         const output = await scan(target, table, fields)
