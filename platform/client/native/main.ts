@@ -2,6 +2,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { join } from "node:path"
 import { address, ClientError, current, login, logout, nativeSession, origin, request, saved, summary, type Summary } from "../account"
 import { authorize } from "../oauth"
+import { prepareLayout } from "./layout"
 import { connect } from "../opencode"
 
 type Service = Awaited<ReturnType<typeof connect>>
@@ -185,8 +186,10 @@ async function showWorkspace(service: Service) {
   try {
     mkdirSync(plugin)
     await Bun.write(join(plugin, "plugin.toml"), Bun.file(join(import.meta.dir, "rune/plugin.toml")))
+    await Bun.write(join(plugin, "layout.js"), Bun.file(join(import.meta.dir, "rune/layout.js")))
     const script = await Bun.file(join(import.meta.dir, "rune/init.js")).text()
     await Bun.write(join(plugin, "init.js"), script.replace("__PRISM_ENDPOINT__", bridge.url.origin + "/account").replace("__PRISM_KEY__", key))
+    if (service.env.RUNE_DIRS_ROOT) prepareLayout(service.env.RUNE_DIRS_ROOT)
     app = Bun.spawn([desktop, "--plugin-dir", directory, "--server", service.ready], {
       env: service.env,
       stdin: "ignore",

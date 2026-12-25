@@ -23,9 +23,9 @@ $login = Join-Path $PSScriptRoot 'Login.cs'
 $xaml = Join-Path $PSScriptRoot 'Login.xaml'
 $setup = Join-Path $PSScriptRoot 'setup.nsi'
 $sources = @(
-    'client\account.ts', 'client\oauth.ts', 'client\opencode.ts', 'client\variants\index.js'
-    'client\native\main.ts'
-    'client\native\rune\init.js', 'client\native\rune\plugin.toml'
+    'client\account.ts', 'client\oauth.ts', 'client\opencode.ts', 'client\variants\index.js', 'client\office\index.js'
+    'client\native\main.ts', 'client\native\layout.ts'
+    'client\native\rune\init.js', 'client\native\rune\layout.js', 'client\native\rune\plugin.toml'
 )
 
 if ([IO.Path]::GetExtension($Output) -ne '.exe' -or

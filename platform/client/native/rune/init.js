@@ -197,16 +197,22 @@ module.exports = plugin.defineWindow((ctx) => {
       ])
     },
   })
+  function openAccount() {
+    dialog.Open("account")
+    return request({ action: "status" })
+  }
+
   ctx.AddCommand({
     id: "account",
     title: "棱镜 · 工作区与用量",
     description: "切换工作区与模型、查看余额和套餐用量、退出登录",
     order: 561,
     slash: { name: "prism" },
-    run: () => {
-      dialog.Open("account")
-      return request({ action: "status" })
-    },
+    run: openAccount,
+  })
+  require("./layout.js")(ctx, openAccount, () => {
+    changed.Version()
+    return state.data?.spaces.find((space) => space.id === state.initial?.space)?.name
   })
   task.defer(() => request({ action: "status" }))
 })

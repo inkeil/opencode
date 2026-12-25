@@ -33,6 +33,14 @@ bun --no-env-file platform/sync-models.ts --check
 
 客户端通过 [Prism 档位插件](client/variants/index.js) 接入上游 `experimental.model.resolve`。升级 CLI 时核对该钩子和 `ctx.model.list()` 的返回结构，并确认 Windows 安装包包含插件目录。验收时先用有明确推理档位的模型建立会话，再移除该档位。原会话重开及目录热更新后，下一轮均应使用默认档位，其他有效档位和撤权结果应保持不变。
 
+## 复核桌面布局和工作模式
+
+这些扩展都在 `platform/client/`。同步上游时保留原桌面程序，按下列顺序核对边界。
+
+1. 对照 `packages/desktop/plugins/opencode.d.ts` 和实际打包版本，检查 [Rune 布局插件](client/native/rune/layout.js) 使用的 `sidebar.footer`、`composer.before`、`composer.toolbar`、`new-session.composer.after` 及设置页。确认原生 `select-project` 仍在新草稿中选项目，取消选择不会搬动历史。
+2. [首次布局](client/native/layout.ts) 只在 Prism 的 `RUNE_DIRS_ROOT` 生效。新工作区走 Rune 首次导入，旧工作区按已知存储版本合并导航设置并写入一次性标记。升级 Rune 时核对 `settings.v3`、`layout`、存储迁移版本和 `opencode-storage` 的 `boot_record.rs::unstamp`。遇到未知版本或锁定时跳过。复测新旧配置、已打开的标签和草稿、手动改回列表后重启，避免覆盖个人偏好。
+3. [办公助手](client/office/index.js) 使用 `agent.transform` 提供指令，桌面启动配置声明主智能体。检查 `Composer.Agent/SetAgent` 与 CLI 智能体目录一致，在同一对话按 Build → 办公 → Build 切换，验证办公指令激活、撤销以及新对话隔离。保留模型和权限规则。核对 [Windows 打包清单](client/native/windows/package.ps1) 包含两个 CLI 插件及布局文件。
+
 ## 复核登录与打包
 
 Prism 的浏览器授权逻辑位于 `platform/`。服务端 `oauth.ts` 处理客户端授权码，`identity.ts` 处理第三方登录和账号绑定。Windows 启动器、源码桌面和 CLI 复用 `client/oauth.ts`。这些功能独立于上游模型供应商的 OAuth 登录。

@@ -124,7 +124,8 @@ export async function connect(account: Account, data: Summary, desktop?: { home:
     },
   })
   const config = {
-    plugins: [pathToFileURL(join(import.meta.dir, "variants")).href],
+    plugins: (desktop ? ["variants", "office"] : ["variants"]).map((id) => pathToFileURL(join(import.meta.dir, id)).href),
+    agents: desktop ? { "prism-office": { mode: "primary", description: "办公助手 · 文稿、表格和会议纪要" } } : undefined,
     policies: [
       { action: "provider.use", resource: "*", effect: "deny" },
       { action: "provider.use", resource: "prism", effect: "allow" },
@@ -217,7 +218,7 @@ export async function connect(account: Account, data: Summary, desktop?: { home:
     }
     timer = setInterval(() => void sync().catch(() => {}), 15000).unref()
     const args = ["--server", ready, "-m", "prism/" + active.model]
-    const env = { ...base, OPENCODE_SERVER_PASSWORD: password, OPENCODE_PASSWORD: password }
+    const env: Record<string, string | undefined> = { ...base, OPENCODE_SERVER_PASSWORD: password, OPENCODE_PASSWORD: password }
     return {
       close,
       sync,
