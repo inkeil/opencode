@@ -17,23 +17,29 @@ static class Prism {
     [STAThread]
     static int Main() {
         bool first;
-        using (var gate = new Mutex(true, @"Local\OpenCodePrismDesktop", out first)) {
-            if (!first) {
-                MessageBox.Show("棱镜正在运行，请切换到已打开的 OpenCode 窗口。", Name);
-                return 0;
+        Managed.Installer update = null;
+        try {
+            using (var gate = new Mutex(true, @"Local\OpenCodePrismDesktop", out first)) {
+                if (!first) {
+                    MessageBox.Show("棱镜正在运行，请切换到已打开的 OpenCode 窗口。", Name);
+                    return 0;
+                }
+                Run(ref update);
             }
-            try {
-                Run();
-                return 0;
-            } catch (Exception error) {
-                MessageBox.Show("客户端启动或运行失败。请确认安装完整，并关闭其他棱镜窗口后重试。\n" + error.Message,
-                    Name, MessageBoxButton.OK, MessageBoxImage.Error);
-                return 1;
-            }
+            // The update wizard checks the same mutex and requires the host to be stopped.
+            if (update != null) update.Start();
+            return 0;
+        } catch (Exception error) {
+            var prefix = update == null ? "客户端启动或运行失败。请确认安装完整，并关闭其他棱镜窗口后重试。" :
+                "未能启动安装向导。请重新打开客户端检查更新。";
+            MessageBox.Show(prefix + "\n" + error.Message, Name, MessageBoxButton.OK, MessageBoxImage.Error);
+            return 1;
+        } finally {
+            if (update != null) update.Dispose();
         }
     }
 
-    static void Run() {
+    static void Run(ref Managed.Installer update) {
         var root = AppDomain.CurrentDomain.BaseDirectory;
         var home = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), Name, "User Data");
         var work = Path.Combine(home, "Workspace");
@@ -79,6 +85,7 @@ static class Prism {
                     var greeting = json.Deserialize<LoginPage.Response>(line.Substring(6));
                     var page = new LoginPage(host.StandardOutput, pipe, greeting.origin);
                     if (!page.Show()) {
+                        update = page.Update;
                         if (!host.HasExited) pipe.WriteLine("{\"action\":\"quit\"}");
                         break;
                     }

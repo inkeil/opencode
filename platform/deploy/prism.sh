@@ -51,7 +51,8 @@ if [ "$mode" != start ] && [ "$mode" != "$engine" ]; then
 fi
 start
 if [ "$engine" = sqlite ]; then dc --profile postgres stop postgres; fi
-echo "服务已就绪  http://127.0.0.1:${PRISM_PORT:-8787}  ($engine)"
+site="$(dc exec -T server printenv PLATFORM_ORIGIN)"
+echo "服务已就绪  $site  ($engine)"
 if [ -n "$backup" ]; then
   echo "卷内备份  /data/backups/$backup"
   mkdir -p backups

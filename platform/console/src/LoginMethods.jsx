@@ -11,6 +11,66 @@ const endpoints = [
   ["userUrl", "用户信息地址"],
 ]
 
+function CasFields({ provider, editing }) {
+  const [mobile, setMobile] = useState(!!provider.publicKeyUrl)
+  const urls = [
+    ["authorizeUrl", "CAS 登录地址", "填写认证中心提供的完整入口。"],
+    ["validateUrl", "票据校验地址", "可选。默认根据登录入口推导 serviceValidate，可指定 p3/serviceValidate。"],
+    ["logoutUrl", "CAS 注销地址", "可选。退出控制台后可选择同时注销校园账号。"],
+  ]
+  if (mobile) urls.push(["publicKeyUrl", "JWT 公钥地址", "填写公钥接口的地址，不要粘贴令牌或私钥。"])
+  return (
+    <>
+      <Notice>
+        请将上方回调地址登记为 CAS 服务，允许动态 state 参数。登录、校验及注销等地址应使用同一个 HTTPS 站点。
+      </Notice>
+      <label className="flex items-center gap-2 text-[13px]">
+        <input type="checkbox" checked={mobile} disabled={editing} onChange={(e) => setMobile(e.target.checked)} />
+        额外启用移动应用 JWT（手机浏览器登录无需勾选）
+      </label>
+      <div className="grid items-start gap-3 sm:grid-cols-2">
+        {urls.map(([key, label, hint]) => (
+          <Field key={key} label={label} hint={hint}>
+            <input
+              name={key}
+              type="url"
+              defaultValue={provider[key]}
+              placeholder="https://"
+              required={key === "authorizeUrl" || key === "publicKeyUrl"}
+              readOnly={editing}
+              maxLength={2048}
+              pattern="https://[^?#]+"
+            />
+          </Field>
+        ))}
+        {mobile && (
+          <>
+            <Field label="签发方（iss）">
+              <input name="issuer" defaultValue={provider.issuer} required readOnly={editing} maxLength={512} />
+            </Field>
+            <Field label="受众（aud）">
+              <input name="audience" defaultValue={provider.audience} required readOnly={editing} maxLength={512} />
+            </Field>
+            <Field className="sm:col-span-2" label="用户标识字段" hint="字段的值须与 CAS 票据返回的 user 一致。">
+              <input
+                name="subjectField"
+                defaultValue={provider.subjectField || "sub"}
+                required
+                readOnly={editing}
+                maxLength={64}
+                pattern="[A-Za-z_][A-Za-z0-9_\-]*"
+              />
+            </Field>
+            <Notice tone="amber" className="sm:col-span-2">
+              与认证中心确认支持 RS256、指定受众和一次性 nonce 后再启用。令牌有效期最长为 5 分钟。
+            </Notice>
+          </>
+        )}
+      </div>
+    </>
+  )
+}
+
 function Editor({ provider, callbackBase, onClose, onSave, busy }) {
   const editing = !!provider.id
   const [type, setType] = useState(provider.type || "github")
@@ -19,8 +79,8 @@ function Editor({ provider, callbackBase, onClose, onSave, busy }) {
   const [error, setError] = useState("")
   function changeType(value) {
     setType(value)
-    setId(value === "github" ? "github" : "")
-    setName(value === "github" ? "GitHub" : "")
+    setId(value === "github" ? "github" : value === "cas" ? "cas" : "")
+    setName(value === "github" ? "GitHub" : value === "cas" ? "校园统一身份认证" : "")
   }
   async function submit(e) {
     e.preventDefault()
@@ -39,7 +99,7 @@ function Editor({ provider, callbackBase, onClose, onSave, busy }) {
       description={
         editing
           ? "如需修改应用标识、端点或账号标识字段，请新增登录方式。"
-          : "先把回调地址填到授权平台的应用设置中，再填写应用凭据。"
+          : "请先把回调地址登记到认证平台，再填写对应配置。"
       }
       onClose={onClose}
     >
@@ -49,6 +109,7 @@ function Editor({ provider, callbackBase, onClose, onSave, busy }) {
             <select value={type} disabled={editing} onChange={(e) => changeType(e.target.value)}>
               <option value="github">GitHub</option>
               <option value="oauth2">通用 OAuth 2.0</option>
+              <option value="cas">校园统一认证（CAS）</option>
             </select>
           </Field>
           <Field label="标识" hint="小写字母开头，可含数字和短横线">
@@ -79,30 +140,34 @@ function Editor({ provider, callbackBase, onClose, onSave, busy }) {
             <p className="text-[13px] text-slate-500">填写有效的标识后显示回调地址</p>
           )}
         </div>
-        <div key={type} className="grid gap-3 sm:grid-cols-2">
-          <Field label="Client ID">
-            <input
-              name="clientId"
-              defaultValue={provider.clientId}
-              autoComplete="off"
-              required
-              readOnly={editing}
-              maxLength={255}
-              pattern="[!-~]+"
-            />
-          </Field>
-          <Field label="Client Secret">
-            <input
-              name="clientSecret"
-              type="password"
-              autoComplete="new-password"
-              maxLength={4096}
-              pattern="[!-~]+"
-              placeholder={provider.configured ? "留空保留现有密钥" : "请输入应用密钥"}
-              required={!provider.configured}
-            />
-          </Field>
-        </div>
+        {type === "cas" ? (
+          <CasFields provider={provider} editing={editing} />
+        ) : (
+          <div key={type} className="grid gap-3 sm:grid-cols-2">
+            <Field label="Client ID">
+              <input
+                name="clientId"
+                defaultValue={provider.clientId}
+                autoComplete="off"
+                required
+                readOnly={editing}
+                maxLength={255}
+                pattern="[!-~]+"
+              />
+            </Field>
+            <Field label="Client Secret">
+              <input
+                name="clientSecret"
+                type="password"
+                autoComplete="new-password"
+                maxLength={4096}
+                pattern="[!-~]+"
+                placeholder={provider.configured ? "留空保留现有密钥" : "请输入应用密钥"}
+                required={!provider.configured}
+              />
+            </Field>
+          </div>
+        )}
         {type === "oauth2" && (
           <>
             <Notice>
@@ -144,8 +209,12 @@ function Editor({ provider, callbackBase, onClose, onSave, busy }) {
           <input type="checkbox" name="enabled" defaultChecked={provider.enabled ?? true} />
           启用后在登录页显示
         </label>
-        {error && <Notice tone="red">{error}</Notice>}
-        <div className="modal-actions">
+        <div className="modal-actions sticky -bottom-5 -mb-5 bg-white pb-5 sm:-bottom-6 sm:-mb-6 sm:pb-6">
+          {error && (
+            <Notice tone="red" className="w-full">
+              {error}
+            </Notice>
+          )}
           <Button variant="secondary" disabled={busy} onClick={onClose}>
             取消
           </Button>
@@ -270,7 +339,14 @@ export default function LoginMethods() {
                   <Badge tone={p.enabled ? "green" : "gray"}>{p.enabled ? "已启用" : "已停用"}</Badge>
                 </div>
                 <p className="mt-1 text-xs wrap-anywhere text-slate-500">
-                  {p.type === "github" ? "GitHub" : "OAuth 2.0"} · {p.id} · {p.configured ? "已配置密钥" : "未配置密钥"}
+                  {p.type === "cas" ? "CAS" : p.type === "github" ? "GitHub" : "OAuth 2.0"} · {p.id} ·{" "}
+                  {p.type === "cas"
+                    ? p.publicKeyUrl
+                      ? "网页认证与移动 JWT"
+                      : "网页认证"
+                    : p.configured
+                      ? "已配置密钥"
+                      : "未配置密钥"}
                 </p>
               </div>
               <div className="flex gap-2">

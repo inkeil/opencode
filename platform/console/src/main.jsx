@@ -23,7 +23,10 @@ import {
   ChevronRight,
   LoaderCircle,
   PanelLeft,
+  MonitorCog,
 } from "lucide-react"
+import { Announcement, BrandIcon, BrandProvider, useBrand } from "./Brand"
+import ClientManagement from "./ClientManagement"
 import { ConsoleContext, request, useConsole } from "./context"
 import Authorize from "./Authorize"
 import { loginResult } from "./QuickLogin"
@@ -48,6 +51,7 @@ const pages = {
   工作区与账号: ["directory", Building2, Directory],
   供应商与模型: ["providers", DatabaseZap, Catalog],
   套餐与充值: ["plans", Layers3, Billing],
+  客户端管理: ["clients", MonitorCog, ClientManagement],
   个人设置: ["settings", Settings2, Settings],
 }
 const home = "概览"
@@ -62,7 +66,9 @@ function groups(s) {
     : [home, ...(s.user.root ? ["审计日志"] : [])]
   return [
     { label: "工作区", items: items },
-    ...(s.user.root ? [{ label: "平台管理", items: ["工作区与账号", "供应商与模型", "套餐与充值"] }] : []),
+    ...(s.user.root
+      ? [{ label: "平台管理", items: ["工作区与账号", "供应商与模型", "套餐与充值", "客户端管理"] }]
+      : []),
   ]
 }
 function allowed(s, tab) {
@@ -70,6 +76,7 @@ function allowed(s, tab) {
 }
 
 function Shell({ logout, loading }) {
+  const { brand } = useBrand()
   const { s, space, switchSpace, tab, go, busy, refresh } = useConsole()
   const [nav, setNav] = useState(false)
   const role = s.user.root ? "平台管理员" : s.manager ? "工作区管理员" : s.active ? "工作区成员" : "普通账号"
@@ -118,9 +125,10 @@ function Shell({ logout, loading }) {
         }
       >
         <div className="flex h-[72px] shrink-0 items-center gap-2.5 px-6">
-          <img src="/prism.svg" className="size-8" alt="" />
-          <span className="text-xl font-bold tracking-tight">棱镜</span>
-          <span className="mt-1 text-[13px] font-semibold tracking-wider text-slate-400">Prism</span>
+          <BrandIcon logoUrl={brand.logoUrl} />
+          <span className="truncate text-base font-bold tracking-tight" title={brand.name}>
+            {brand.name}
+          </span>
           <button className="icon-btn ml-auto lg:hidden" onClick={() => setNav(false)} aria-label="关闭菜单">
             <X size={17} />
           </button>
@@ -194,6 +202,7 @@ function Shell({ logout, loading }) {
         </button>
       </header>
       <main className="mx-auto max-w-[1512px] px-4 pt-6 pb-12 sm:px-7 lg:px-9 lg:pt-7">
+        <Announcement />
         <h1 className="mb-5 text-[24px] leading-tight font-semibold tracking-tight">
           {tab === home && space ? "工作区概览" : tab}
         </h1>
@@ -204,6 +213,8 @@ function Shell({ logout, loading }) {
 }
 
 function App({ result }) {
+  const { brand } = useBrand()
+  const [logoutUrl, setLogoutUrl] = useState("")
   const [s, setState] = useState()
   const [tab, setTab] = useState(fromHash)
   const [busy, setBusy] = useState(false)
@@ -230,6 +241,7 @@ function App({ result }) {
     setPrompt(null)
   }
   function reset() {
+    setLogoutUrl("")
     sequence.current++
     params.current = {}
     setState(null)
@@ -297,8 +309,8 @@ function App({ result }) {
     return () => window.removeEventListener("popstate", back)
   })
   useEffect(() => {
-    document.title = (s ? tab : "登录") + " · 棱镜控制台"
-  }, [tab, s])
+    document.title = (s ? tab : "登录") + " · " + brand.name + " 控制台"
+  }, [tab, s, brand.name])
   async function act(action, data = {}, success = "操作成功") {
     if (lock.current) return null
     lock.current = true
@@ -308,6 +320,7 @@ function App({ result }) {
       const result = await call(action, data)
       if (["退出", "修改密码"].includes(action)) {
         reset()
+        if (action === "退出" && result.logoutUrl) setLogoutUrl(result.logoutUrl)
         if (action === "修改密码") toast("密码已更改，请重新登录")
         return result
       }
@@ -358,7 +371,7 @@ function App({ result }) {
           <Button onClick={() => read()}>重试</Button>
         </div>
       ) : s === null ? (
-        <Login error={loginError} />
+        <Login error={loginError} logoutUrl={logoutUrl} />
       ) : (
         <div className="grid min-h-dvh place-items-center">
           <LoaderCircle className="animate-spin text-emerald-700" />
@@ -397,5 +410,7 @@ function App({ result }) {
 }
 const result = loginResult()
 createRoot(document.getElementById("app")).render(
-  location.pathname === "/oauth/authorize" ? <Authorize result={result} /> : <App result={result} />,
+  <BrandProvider>
+    {location.pathname === "/oauth/authorize" ? <Authorize result={result} /> : <App result={result} />}
+  </BrandProvider>,
 )

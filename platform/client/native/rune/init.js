@@ -7,6 +7,25 @@ module.exports = plugin.defineWindow((ctx) => {
   const system = ctx.GetService("System")
   const i18n = ctx.GetService("I18n")
   const changed = ctx.CreateSignal()
+  const policyChanged = ctx.CreateSignal()
+  let policy = {}
+  const endpoint = "__PRISM_ENDPOINT__"
+  const headers = { "x-prism": "__PRISM_KEY__" }
+  async function refreshDisplay() {
+    try {
+      const response = await http.FetchAsync({
+        url: endpoint, method: "POST", headers, json: { action: "display" }, timeout: 8,
+      })
+      if (response.ok && response.json?.display) {
+        policy = response.json.display
+        policyChanged.Fire()
+      }
+    } catch {
+      // Missing or older platform. Keep the last good policy for this window only.
+    } finally {
+      task.delay(60, refreshDisplay)
+    }
+  }
   const state = { data: null, initial: null, pending: "", error: "", leaving: false }
 
   async function request(input) {
@@ -17,9 +36,9 @@ module.exports = plugin.defineWindow((ctx) => {
     changed.Fire()
     try {
       const response = await http.FetchAsync({
-        url: "__PRISM_ENDPOINT__",
+        url: endpoint,
         method: "POST",
-        headers: { "x-prism": "__PRISM_KEY__" },
+        headers,
         json: input,
         timeout: 60,
       })
@@ -179,10 +198,11 @@ module.exports = plugin.defineWindow((ctx) => {
     size: "normal",
     radius: 12,
     render: () => {
+      policyChanged.Version()
       const busy = !!state.pending
       const header = [
         ui.icon("cube", { size: 18, color: "accent" }),
-        ui.text("棱镜工作区", { size: 16, weight: "semibold", color: "text-strong" }),
+        ui.text(policy.name || "棱镜工作区", { size: 16, weight: "semibold", color: "text-strong", truncate: true, shrink: true, minW: 0 }),
       ]
       header.push(ui.spacer())
       if (state.data) {
@@ -193,6 +213,7 @@ module.exports = plugin.defineWindow((ctx) => {
       }
       return ui.col({ key: "prism", w: "full", pad: 20, gap: 16 }, [
         ui.row({ w: "full", align: "center", gap: 8 }, header),
+        ...(policy.announcement ? [ui.text(policy.announcement, { size: 12, color: "text-muted", wrap: true })] : []),
         ...(state.data ? workspace(state.data, busy) : unavailable(busy)),
       ])
     },
@@ -213,6 +234,10 @@ module.exports = plugin.defineWindow((ctx) => {
   require("./layout.js")(ctx, openAccount, () => {
     changed.Version()
     return state.data?.spaces.find((space) => space.id === state.initial?.space)?.name
+  }, () => {
+    policyChanged.Version()
+    return policy
   })
+  task.defer(refreshDisplay)
   task.defer(() => request({ action: "status" }))
 })

@@ -9,6 +9,8 @@
 }
 @layer base {
   :root {
+    --brand: #335cff;
+    --brand-ink: #fff;
     color: #172934;
     background: #f5f7f9;
     font-synthesis: none;
@@ -34,7 +36,7 @@
     opacity: 0.55;
   }
   :focus-visible {
-    outline: 2px solid #149f87;
+    outline: 2px solid color-mix(in srgb, var(--brand), #172934 30%);
     outline-offset: 3px;
   }
   input:not([type="checkbox"], [type="radio"]),
@@ -69,12 +71,12 @@
     width: 16px;
     height: 16px;
     flex-shrink: 0;
-    accent-color: #078370;
+    accent-color: var(--brand);
   }
   :is(input, textarea, select):focus {
     outline: none;
-    border-color: #1b9681;
-    box-shadow: 0 0 0 3px #0095781c;
+    border-color: color-mix(in srgb, var(--brand), #172934 20%);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--brand) 16%, transparent);
   }
   :is(input, textarea, select):disabled,
   input:read-only:not([type="checkbox"], [type="radio"]) {
@@ -142,7 +144,10 @@
     @apply inline-flex min-h-9 shrink-0 items-center justify-center gap-1.5 rounded-lg border border-transparent px-3.5 py-1.5 text-[13px] font-medium whitespace-nowrap;
   }
   .btn-primary {
-    @apply bg-emerald-600 text-white shadow-xs hover:bg-emerald-700;
+    @apply shadow-xs hover:shadow-md;
+    background: var(--brand);
+    color: var(--brand-ink);
+    border-color: color-mix(in srgb, var(--brand), #172934 15%);
   }
   .btn-secondary {
     @apply border-slate-200 bg-white text-slate-700 shadow-xs hover:border-slate-300 hover:bg-slate-50;
@@ -185,14 +190,17 @@
     @apply flex w-full items-center gap-3 rounded-lg px-3 py-[10px] text-left text-[14px] text-slate-600 hover:bg-slate-100;
   }
   .nav-item[aria-current] {
-    @apply bg-emerald-50 font-semibold text-emerald-800;
+    @apply font-semibold;
+    background: color-mix(in srgb, var(--brand) 10%, white);
+    color: color-mix(in srgb, var(--brand) 35%, #172934);
   }
   .nav-item svg {
     stroke-width: 1.7;
   }
   .artwork {
     background:
-      radial-gradient(ellipse at 70% 38%, #206d61, transparent 60%), linear-gradient(135deg, #153d41, #062e30);
+      radial-gradient(ellipse at 70% 38%, color-mix(in srgb, var(--brand) 32%, #152b44), transparent 60%),
+      linear-gradient(135deg, color-mix(in srgb, var(--brand) 18%, #152b44), #062e30);
   }
 }
 @layer base {

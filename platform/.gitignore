@@ -10,5 +10,7 @@ apikey.txt
 *.pem
 *.pfx
 *.p12
+releases/
+*.release.pub
 postgres.url
 postgres.password

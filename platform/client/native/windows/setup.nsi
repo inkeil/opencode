@@ -24,6 +24,7 @@ VIAddVersionKey /LANG=2052 "ProductName" "${APP}"
 VIAddVersionKey /LANG=2052 "FileDescription" "${APP} 安装程序"
 VIAddVersionKey /LANG=2052 "FileVersion" "${VERSION}"
 VIAddVersionKey /LANG=2052 "ProductVersion" "${VERSION}"
+VIAddVersionKey /LANG=2052 "Comments" "prism-windows-x64-v1/${CHANNEL}"
 VIAddVersionKey /LANG=2052 "LegalCopyright" "OpenCode Prism"
 
 !ifdef ICON
@@ -202,6 +203,7 @@ Section "Install"
   CreateShortcut "$SMPROGRAMS\${APP}.lnk" "$INSTDIR\Prism.exe"
   WriteRegStr HKCU "${ARP}" "DisplayName" "${APP}"
   WriteRegStr HKCU "${ARP}" "DisplayVersion" "${VERSION}"
+  WriteRegStr HKCU "${ARP}" "Channel" "${CHANNEL}"
   WriteRegStr HKCU "${ARP}" "DisplayIcon" "$INSTDIR\Prism.exe,0"
   WriteRegStr HKCU "${ARP}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
   WriteRegStr HKCU "${ARP}" "QuietUninstallString" '"$INSTDIR\Uninstall.exe" /S'

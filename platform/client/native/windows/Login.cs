@@ -2,6 +2,8 @@ using System;
 using System.Diagnostics;
 using System.IO;
 using System.Reflection;
+using System.Text.RegularExpressions;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Web.Script.Serialization;
 using System.Windows;
@@ -61,6 +63,10 @@ public sealed class LoginPage {
     readonly DispatcherTimer poll = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(800) };
     Authorization authorization;
     Session session;
+    CancellationTokenSource checking, downloading;
+    Managed.Release release;
+    Uri checkedServer;
+    internal Managed.Installer Update { get; private set; }
     bool busy, entering, cancelRequested, closeRequested;
 
     T Part<T>(string name) where T : FrameworkElement {
@@ -76,16 +82,34 @@ public sealed class LoginPage {
         spaces = Part<ComboBox>("Spaces");
         models = Part<ComboBox>("Models");
         address.Text = origin ?? "";
+        Part<TextBlock>("CurrentVersion").Text = "v" + Build.Version + (Build.Channel == "beta" ? " · 测试版" : " · 稳定版");
+        address.TextChanged += delegate {
+            if (checking != null) checking.Cancel();
+            checkedServer = null;
+            Part<Button>("CheckUpdate").IsEnabled = true;
+            ApplyBrand(null);
+            UpdateStatus("");
+        };
+        Part<Button>("CheckUpdate").Click += delegate { Check(true); };
+        Part<Button>("InstallUpdate").Click += async delegate { await Download(); };
+        Part<Button>("CancelUpdate").Click += delegate { if (downloading != null) downloading.Cancel(); };
         window.ContentRendered += delegate {
             if (address.Text.Length == 0) address.Focus(); else Part<Button>("Login").Focus();
+            Check(false);
         };
         window.Closing += (sender, e) => {
+            if (downloading != null) {
+                e.Cancel = true;
+                closeRequested = true;
+                downloading.Cancel();
+                return;
+            }
             if (busy && !entering) {
                 e.Cancel = true;
                 closeRequested = session == null;
             }
         };
-        window.Closed += delegate { poll.Stop(); };
+        window.Closed += delegate { poll.Stop(); if (checking != null) checking.Cancel(); };
         poll.Tick += async delegate {
             if (authorization == null || busy) return;
             Countdown();
@@ -99,6 +123,7 @@ public sealed class LoginPage {
                 return;
             }
             address.Text = server;
+            if (checkedServer != Service(server)) Check(false);
             await Send(new { action = "login", origin = server }, "正在准备浏览器登录…");
         };
         Part<Button>("Reopen").Click += delegate { OpenBrowser(); };
@@ -164,6 +189,131 @@ public sealed class LoginPage {
             && uri.UserInfo == "" && uri.AbsolutePath == "/oauth/authorize" && uri.Query.Length > 1 && uri.Fragment == "";
     }
 
+    static string Display(string value, int limit) {
+        var text = Regex.Replace(value ?? "", @"[\p{Cc}\p{Cf}]+", " ").Trim();
+        if (text.Length <= limit) return text;
+        return text.Substring(0, Char.IsHighSurrogate(text[limit - 1]) ? limit - 1 : limit) + "…";
+    }
+
+    void ApplyBrand(Managed.Bootstrap data) {
+        var brand = data == null ? null : data.brand;
+        var name = brand == null ? "" : Display(brand.name, 48);
+        var subtitle = brand == null ? "" : Display(brand.subtitle, 90);
+        var announcement = data == null ? "" : Display(data.config.announcement, 400);
+        window.Title = name.Length == 0 || name == "OpenCode Prism" ? "OpenCode Prism" : name + " · OpenCode Prism";
+        Part<TextBlock>("BrandName").Text = name.Length == 0 ? "OpenCode Prism" : name;
+        Part<TextBlock>("BrandSubtitle").Text = subtitle;
+        Part<TextBlock>("BrandSubtitle").Visibility = subtitle.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+        Part<TextBlock>("Announcement").Text = announcement;
+        Part<Border>("Notice").Visibility = announcement.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+        Part<Image>("BrandLogo").Source = null;
+        Part<Image>("BrandLogo").Visibility = Visibility.Collapsed;
+        Part<Border>("DefaultLogo").Visibility = Visibility.Visible;
+        var accent = brand == null ? "" : brand.accent ?? "";
+        var fill = Regex.IsMatch(accent, @"\A#[a-fA-F0-9]{6}\z") ?
+            (Color)ColorConverter.ConvertFromString(accent) : Color.FromRgb(32, 33, 36);
+        window.Resources["PrimaryFill"] = new SolidColorBrush(fill);
+        var luminance = fill.ScR * 0.2126 + fill.ScG * 0.7152 + fill.ScB * 0.0722;
+        window.Resources["PrimaryInk"] = luminance > 0.179 ? Brushes.Black : Brushes.White;
+    }
+
+    void UpdateStatus(string text, Managed.Release available = null) {
+        release = available;
+        Part<Button>("InstallUpdate").Visibility = release == null ? Visibility.Collapsed : Visibility.Visible;
+        var status = Part<TextBlock>("UpdateStatus");
+        status.Text = text;
+        status.Visibility = text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    // Only contact a saved server on startup, or a complete address explicitly submitted by the user.
+    async void Check(bool manual) {
+        var origin = Service(address.Text.Trim());
+        if (origin == null) {
+            if (manual) UpdateStatus("请先填写有效的服务地址。");
+            return;
+        }
+        if (checking != null) checking.Cancel();
+        checkedServer = origin;
+        var cancel = checking = new CancellationTokenSource();
+        Part<Button>("CheckUpdate").IsEnabled = false;
+        UpdateStatus(manual ? "正在检查更新…" : "");
+        try {
+            var data = await Task.Run(() => Managed.Fetch(origin, cancel.Token));
+            if (cancel.IsCancellationRequested) return;
+            ApplyBrand(data);
+            var item = data.update;
+            if (!data.config.checkUpdates) UpdateStatus(manual ? "管理员已关闭更新检查。" : "");
+            else if (!Managed.Newer(item)) UpdateStatus(manual ? "当前通道没有新版本。" : "");
+            else if (Build.Modulus.Length == 0)
+                UpdateStatus("发现 v" + item.version + "。此安装包未配置发布公钥，请向管理员获取安装包。");
+            else {
+                try {
+                    Managed.Verify(origin, item);
+                    UpdateStatus("发现新版本 v" + item.version + "  " + Display(item.notes, 200), item);
+                } catch (Exception) {
+                    UpdateStatus("更新签名或发布信息无效。已阻止下载，请联系管理员。");
+                }
+            }
+            if (data.brand == null || String.IsNullOrEmpty(data.brand.logoUrl)) return;
+            try {
+                var image = await Task.Run(() => Managed.Logo(origin, data.brand.logoUrl, cancel.Token));
+                if (cancel.IsCancellationRequested) return;
+                Part<Image>("BrandLogo").Source = image;
+                Part<Image>("BrandLogo").Visibility = Visibility.Visible;
+                Part<Border>("DefaultLogo").Visibility = Visibility.Collapsed;
+            } catch (Exception) { } // Keep the local mark when a remote image is unavailable.
+        } catch (Exception) {
+            if (!cancel.IsCancellationRequested) {
+                checkedServer = null;
+                UpdateStatus(manual ? "未能获取版本信息。请核对服务地址和网络后重试。" : "");
+            }
+        } finally {
+            if (checking == cancel) {
+                checking = null;
+                Part<Button>("CheckUpdate").IsEnabled = true;
+            }
+            cancel.Dispose();
+        }
+    }
+
+    async Task Download() {
+        var origin = Service(address.Text.Trim());
+        var item = release;
+        if (busy || authorization != null || downloading != null || item == null || origin == null || origin != checkedServer)
+            return;
+        string prompt = "从 " + origin.Authority + " 下载 OpenCode Prism v" + item.version +
+            "（约 " + Math.Ceiling(item.size / 1048576.0) + " MB）？\n\n校验通过后将退出客户端并启动安装向导。安装后需重新授权。";
+        if (MessageBox.Show(window, prompt, "确认更新", MessageBoxButton.OKCancel,
+            MessageBoxImage.Question, MessageBoxResult.Cancel) != MessageBoxResult.OK) return;
+        var cancel = downloading = new CancellationTokenSource();
+        Part<FrameworkElement>("Body").IsEnabled = false;
+        Part<Button>("CheckUpdate").Visibility = Visibility.Collapsed;
+        Part<Button>("CancelUpdate").Visibility = Visibility.Visible;
+        UpdateStatus("正在连接下载服务…");
+        try {
+            var progress = new Progress<int>(value => {
+                if (downloading == cancel)
+                    UpdateStatus(value == 100 ? "正在验证安装包…" : "正在下载更新  " + value + "%");
+            });
+            var installer = await Task.Run(() => new Managed.Installer(origin, item, cancel.Token, progress));
+            if (cancel.IsCancellationRequested) {
+                installer.Dispose();
+                UpdateStatus("下载已取消。", item);
+            } else Update = installer;
+        } catch (Exception error) {
+            UpdateStatus(cancel.IsCancellationRequested ? "下载已取消。" :
+                error is InvalidDataException ? "安装包校验失败，未启动安装。请联系管理员。" :
+                "下载失败。请检查网络和可用磁盘空间后重试。", item);
+        } finally {
+            downloading = null;
+            cancel.Dispose();
+            Part<FrameworkElement>("Body").IsEnabled = true;
+            Part<Button>("CheckUpdate").Visibility = Visibility.Visible;
+            Part<Button>("CancelUpdate").Visibility = Visibility.Collapsed;
+            if (closeRequested || Update != null) window.Close();
+        }
+    }
+
     void OpenBrowser() {
         if (authorization == null) return;
         try {
@@ -182,6 +332,7 @@ public sealed class LoginPage {
     void WaitForBrowser(Authorization pending) {
         authorization = pending;
         address.IsEnabled = pending == null;
+        Part<FrameworkElement>("ReleasePanel").Visibility = pending == null ? Visibility.Visible : Visibility.Collapsed;
         Part<FrameworkElement>("StartPanel").Visibility = pending == null ? Visibility.Visible : Visibility.Collapsed;
         Part<FrameworkElement>("WaitingPanel").Visibility = pending == null ? Visibility.Collapsed : Visibility.Visible;
         if (pending == null) {
@@ -226,8 +377,9 @@ public sealed class LoginPage {
     }
 
     async Task Send(object command, string pending) {
-        if (busy) return;
+        if (busy || downloading != null) return;
         busy = true;
+        Part<FrameworkElement>("ReleasePanel").IsEnabled = false;
         var body = Part<FrameworkElement>("Body");
         if (pending != null) {
             body.IsEnabled = false;
@@ -275,6 +427,7 @@ public sealed class LoginPage {
         } finally {
             cancelRequested = false;
             busy = false;
+            Part<FrameworkElement>("ReleasePanel").IsEnabled = true;
             body.IsEnabled = true;
             if (closeRequested) window.Close();
         }

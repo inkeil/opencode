@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react"
-import { ExternalLink, LoaderCircle } from "lucide-react"
+import { ExternalLink, LoaderCircle, GraduationCap } from "lucide-react"
 import { request } from "./context"
 import { Button, Notice } from "./ui"
 
@@ -76,6 +76,8 @@ export function QuickLogin({ busy, pending, onStart }) {
         >
           {pending === provider.id ? (
             <LoaderCircle className="shrink-0 animate-spin" size={16} />
+          ) : provider.type === "cas" ? (
+            <GraduationCap className="shrink-0" size={18} />
           ) : (
             <ExternalLink className="shrink-0" size={16} />
           )}

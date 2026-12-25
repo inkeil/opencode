@@ -1,8 +1,10 @@
 # OpenCode Prism Windows x64 打包
 
-在仓库根目录用 64 位 PowerShell 7.2 或更新版本运行。构建机需要 Windows 自带的 .NET Framework 4.x C# 编译器（`Framework64\v4.0.30319\csc.exe`）。首次准备工具还需要支持 Zstandard 和 LZMA 的 `bsdtar.exe`。工具准备示例要求 `bsdtar --version` 包含 `libzstd` 和 `liblzma`。部分 Windows 自带的 `tar.exe` 无法解压下面的 NSIS 包。遇到此情况可用 7-Zip 解压同一个已校验的归档，再核对 `makensis.exe` 的哈希。
+在仓库根目录用 64 位 PowerShell 7.2 或更新版本运行。构建机和客户端建议使用 .NET Framework 4.8，构建机使用 Windows 自带的 C# 编译器（`Framework64\v4.0.30319\csc.exe`）。首次准备工具还需要支持 Zstandard 和 LZMA 的 `bsdtar.exe`。工具准备示例要求 `bsdtar --version` 包含 `libzstd` 和 `liblzma`。部分 Windows 自带的 `tar.exe` 无法解压下面的 NSIS 包。遇到此情况可用 7-Zip 解压同一个已校验的归档，再核对 `makensis.exe` 的哈希。
 
 ## 已准备工具时
+
+自动构建、离线签名、发布审批和回滚操作见[管理与版本发布](../../../CLIENT_MANAGEMENT.md)。本目录下的 `publish.ps1` 可以直接调用下面的打包脚本，并使用对应发布机的私钥签署版本清单。
 
 `-Tools` 指向独立的构建目录，`-Output` 指向要生成的安装包。构建目录应包含以下文件。
 
@@ -22,18 +24,27 @@ prism.ico
 
 ```powershell
 $tools = Join-Path (Split-Path -Parent (Get-Location).Path) '.prism-win-267'
-$out = Join-Path (Split-Path -Parent (Get-Location).Path) 'OpenCode-Prism-2.6.7-windows-x64-setup.exe'
-pwsh -NoProfile -File .\platform\client\native\windows\package.ps1 -Tools $tools -Output $out
+$out = Join-Path (Split-Path -Parent (Get-Location).Path) 'OpenCode-Prism-2.6.8-windows-x64-setup.exe'
+pwsh -NoProfile -File .\platform\client\native\windows\package.ps1 -Tools $tools -Output $out -ClientVersion 2.6.8 -Channel stable -ReleasePublicKey .\release-public.pem
 if ($LASTEXITCODE -ne 0) { throw "打包失败，退出码 $LASTEXITCODE" }
 ```
 
-脚本读取 `desktop\opencode-cli.version`，核对 `opencode-cli.exe --version`、仓库根 `package.json` 的版本和 Bun 版本，再编译 `Prism.cs` 和 `Login.cs`，将 WPF 页面 `Login.xaml` 作为资源嵌入 `Prism.exe`。CLI 的版本检查也会写日志，脚本为它单独设置 XDG 目录。每次构建都会打印并保留 `STAGE=<Tools>\build-<GUID>\stage`，可直接运行该目录的 `Prism.exe` 验证。`files.nsh` 与 `stage` 同级，按构建时的实际清单逐一卸载文件、移除空目录。成功后核对终端的 `OUTPUT` 和 `SHA256`。
+把示例路径换成管理员分发的发布公钥（PEM SPKI，RSA 2048 至 4096 位）。没有公钥时可省略 `-ReleasePublicKey` 做本机试用。这样的安装包能显示版本提示，无法下载安装更新，需要手动换成带公钥的包才能接收后续升级。
 
-`desktop` 会整体打包，只能放解压出的官方程序文件。平台代码通过 `package.ps1` 的 `$sources` 白名单复制，包含 `client\oauth.ts`、账号与模型接入、原生启动器和插件。新版安装包不再带本机演示服务。请检查 `stage` 中没有服务端源码、个人账号文件、平台数据库、密钥或构建机上的配置。安装程序和启动器未签名。每次重打包都要重新核对成品哈希。
+`-ClientVersion` 默认 `2.6.8`，与上游桌面和 CLI 版本独立。版本格式为三段十进制数，每段 0 至 65534，同一通道发布新包必须递增。`-Channel` 取 `stable`（默认）或 `beta`。脚本读取 `desktop\opencode-cli.version`，核对 `opencode-cli.exe --version`、仓库根 `package.json` 的版本和 Bun 版本，再编译 `Prism.cs`、`Login.cs`、`Managed.cs` 和自动生成的 `Build.cs`，将 WPF 页面 `Login.xaml` 作为资源嵌入 `Prism.exe`。CLI 的版本检查也会写日志，脚本为它单独设置 XDG 目录。每次构建都会打印并保留 `STAGE=<Tools>\build-<GUID>\stage`，可直接运行该目录的 `Prism.exe` 验证。`files.nsh` 与 `stage` 同级，按构建时的实际清单逐一卸载文件、移除空目录。成功后核对终端的 `OUTPUT` 和 `SHA256`。
+
+`desktop` 会整体打包，只能放解压出的官方程序文件。平台代码通过 `package.ps1` 的 `$sources` 白名单复制，包含 `client\oauth.ts`、账号与模型接入、原生启动器和插件。新版安装包不再带本机演示服务。请检查 `stage` 中没有服务端源码、个人账号文件、平台数据库、私钥或构建机上的配置。打包脚本不执行 Windows Authenticode 签名。每次重打包都要重新核对成品哈希。
 
 先按[平台登录与授权说明](../../../README.md#登录与授权)部署支持授权码和 PKCE 的服务端与控制台，再分发客户端。GitHub 和通用 OAuth 2.0 的应用凭据只在控制台配置。增删或启停快捷登录方式无需重打客户端。浏览器回调使用本机随机端口，无需注册自定义 URI 协议。
 
-## 从零准备 2.6.7
+## 品牌、配置与升级
+
+- 启动时从上次保存的平台地址获取品牌、公告与版本信息。换地址后立即清空原品牌，点击「检查更新」或「在浏览器中登录」时才请求新服务。仅接受 HTTPS 和回环 HTTP，拒绝跳转。服务不可用时仍保留登录入口。图标限同源 PNG，最大 128 KiB，宽高均不超过 1024 像素。远程品牌只影响展示，不改变安装目录、数据位置、升级密钥或账号归属。
+- 使用[离线发布工具](../../../release.ts)签署最终安装包的版本、通道、长度和 SHA-256。如有 Windows Authenticode 签名流程，先完成 Authenticode 签名再生成发布清单。只把公钥交给打包脚本和服务端，私钥留在受控签名机。轮换公钥时，可在过渡版本里嵌入新公钥，用旧私钥签署该版本并完成分发，再在服务端切换到新公钥。
+- 登录页只提示本通道的更高版本。关闭更新检查后，手动点击会显示管理员已关闭。用户点击「下载并安装」并确认后，客户端从同一平台下载，允许取消，最多接收 1 GiB。依次验证清单签名、文件长度、SHA-256 和安装器的产品名、版本及通道。通过后退出启动器，打开安装向导。无需在工作中的对话里强制重启。
+- 安装包使用本目录的 `setup.nsi`，产品名固定为 `OpenCode Prism`，版本资源的 `Comments` 为 `prism-windows-x64-v1/<通道>`。更改这些字段会被客户端拒绝。安装前请保留上一版安装包和工作区备份。遇到失败可继续使用原版本并联系管理员。
+
+## 从零准备上游 2.6.7
 
 下面各段在同一个 PowerShell 会话内依次运行。使用一个新的工具目录，避免把上次版本的文件打进包内。已有上节列出的完整输入时可直接打包。
 
@@ -104,7 +115,8 @@ Copy-Item -LiteralPath '.\packages\desktop\apps\desktop\assets\icon-dev\icon.ico
 
 - 双击安装包，默认安装在 `%LOCALAPPDATA%\Programs\OpenCode Prism`。用户可选空目录，升级时使用原目录。退出正在运行的客户端及后台任务后再升级。
 - 静默安装用下方命令。`/D=` 必须是最后一个参数，使用绝对路径，即使路径有空格也不要再给目录加内层引号。静默模式不启动客户端。
-- 从桌面或开始菜单打开 OpenCode Prism，确认首屏只有服务地址和「在浏览器中登录」入口。在服务地址中填写与 `PLATFORM_ORIGIN` 一致的地址。确认「重新打开浏览器」「复制授权链接」和「取消登录」可用，取消或拒绝后能从客户端重试。
+- 从桌面或开始菜单打开 OpenCode Prism，检查首屏的服务地址、「在浏览器中登录」和客户端版本。在服务地址中填写与 `PLATFORM_ORIGIN` 一致的地址。确认「重新打开浏览器」「复制授权链接」和「取消登录」可用，取消或拒绝后能从客户端重试。
+- 验证品牌名、配色、公告和图标，切换地址后检查不串用旧品牌。分别验证关闭检查、无可用版本、新版本提示、取消下载和拒绝错误签名。用两份同一通道、同一公钥且第二份版本更高的包走一次更新，完成向导后确认版本号和原账号历史。
 - 在本机浏览器核对平台和账号，点击「允许授权」。返回启动器检查工作区、模型和用量。升级安装时，用相同的平台地址、平台邮箱和工作区核对原有对话。旧版 HTTP 控制台首次使用需重新登录。
 - 有授权模型、有效套餐及余额时，点击「进入 OpenCode」，输入 `/prism` 检查用量与退出登录。确认退出后返回启动器。验证问答会调用配置的模型并可能产生费用。
 - 按[项目与工作模式](../../README.md#项目与工作模式)验证两个项目下的历史对话、底部项目切换和模式切换。点模板检查只填草稿，切换模式应保留文字。确认设置中的精简布局、图标颜色和任务模板开关生效，重启后保持选择。

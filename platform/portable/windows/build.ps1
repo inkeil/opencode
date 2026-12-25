@@ -19,6 +19,8 @@ if (Test-Path -LiteralPath $target) { throw '输出已存在，请指定新的 Z
 
 # Only package known source files. Never enumerate the build machine's installation.
 $files = [ordered]@{
+    'CAS.md' = Join-Path $platform 'CAS.md'
+    'CLIENT_MANAGEMENT.md' = Join-Path $platform 'CLIENT_MANAGEMENT.md'
     'runtime/bun.exe' = $runtime
     'runtime/BUN-LICENSE.md' = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($BunLicensePath)
     'runtime/portable.ts' = Join-Path $PSScriptRoot 'portable.ts'
@@ -28,7 +30,7 @@ foreach ($name in 'Start.cmd','Backup.cmd','Use-PostgreSQL.cmd','Use-SQLite.cmd'
     $files[$name] = Join-Path $PSScriptRoot $name
 }
 foreach ($name in @(
-    'server.ts','oauth.ts','identity.ts','store.ts','gateway.ts','device.ts','provider.ts','catalog.ts','directory.ts','billing.ts',
+    'server.ts','oauth.ts','identity.ts','cas.ts','management.ts','release.ts','store.ts','gateway.ts','device.ts','provider.ts','catalog.ts','directory.ts','billing.ts',
     'database.ts','migrate.ts','schema.ts','profile.ts','models-dev.json','model-test.ts',
     'web/app.js','web/console.css','web/prism.svg','web/index.html'
 )) {

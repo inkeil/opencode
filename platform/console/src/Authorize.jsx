@@ -3,6 +3,7 @@ import { LoaderCircle, Monitor, UserRound } from "lucide-react"
 import { LoginForm, LoginLayout } from "./Account"
 import { useQuickLogin } from "./QuickLogin"
 import { request } from "./context"
+import { useBrand } from "./Brand"
 import { Button, Notice } from "./ui"
 
 function callback(target, info, approve) {
@@ -38,6 +39,7 @@ function callback(target, info, approve) {
 }
 
 export default function Authorize({ result }) {
+  const { brand } = useBrand()
   const [info, setInfo] = useState(null)
   const [switching, setSwitching] = useState(false)
   const { start, pending, setPending, error, setError } = useQuickLogin()
@@ -65,7 +67,9 @@ export default function Authorize({ result }) {
   }
 
   useEffect(() => {
-    document.title = "桌面端授权 · OpenCode Prism"
+    document.title = "桌面端授权 · " + brand.name
+  }, [brand.name])
+  useEffect(() => {
     load(null, result)
   }, [])
 
@@ -108,7 +112,9 @@ export default function Authorize({ result }) {
   if (!info.email || switching)
     return (
       <LoginLayout>
-        <h1 className="text-[28px] font-semibold tracking-tight">{switching ? "切换账号" : "登录 OpenCode Prism"}</h1>
+        <h1 className="text-[28px] font-semibold tracking-tight wrap-anywhere">
+          {switching ? "切换账号" : "登录 " + brand.name}
+        </h1>
         <p className="mt-2 text-slate-600">
           {switching ? "登录后，浏览器中的控制台也会切换账号。" : "登录后，再确认是否授权桌面端访问。"}
         </p>
@@ -139,7 +145,7 @@ export default function Authorize({ result }) {
       <div className="mb-4 flex items-center gap-2 font-medium text-emerald-700">
         <Monitor size={18} /> 桌面端登录
       </div>
-      <h1 className="text-[26px] font-semibold tracking-tight">授权 OpenCode Prism</h1>
+      <h1 className="text-[26px] font-semibold tracking-tight wrap-anywhere">授权 {brand.name}</h1>
       <p className="mt-2 wrap-anywhere text-slate-500">{info.origin}</p>
       <div className="my-6 flex items-center gap-2.5 rounded-xl bg-slate-50 px-4 py-3">
         <UserRound size={17} className="shrink-0 text-slate-500" />
@@ -153,7 +159,7 @@ export default function Authorize({ result }) {
         <li>访问你已加入的工作区，查看可用模型。</li>
         <li>调用模型，可能消耗工作区额度。</li>
       </ul>
-      <Notice tone="amber">仅当你刚刚在本机的 OpenCode Prism 桌面端发起登录时才允许授权。若非本人操作，请拒绝。</Notice>
+      <Notice tone="amber">仅当你刚刚在本机的 {brand.name} 桌面端发起登录时才允许授权。若非本人操作，请拒绝。</Notice>
       <div className="mt-6 grid grid-cols-2 gap-3">
         <Button variant="secondary" className="h-11 text-[15px]" disabled={busy} onClick={() => decide(false)}>
           {pending === "拒绝" ? "正在返回" : "拒绝"}

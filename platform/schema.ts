@@ -11,6 +11,17 @@ create table if not exists login_identities(
  primary key(provider,subject), unique(provider,email)
 );
 create table if not exists sessions(hash text primary key,email text references users,expires integer);
+create table if not exists cas_sessions(
+ hash text primary key references sessions(hash) on delete cascade,
+ provider text not null references login_providers(id) on delete cascade
+);
+create table if not exists client_settings(
+ slot text primary key, revision text not null, brand text not null, config text not null, logo text not null
+);
+create table if not exists client_releases(
+ channel text not null, version text not null, sha256 text not null, state text not null, time integer not null,
+ primary key(channel,version)
+);
 create table if not exists spaces(id integer primary key,name text unique,budget integer default 0,balance integer default 0 check(balance between 0 and 9000000000000),plan text,expires integer default 0,quota integer default 0,used integer default 0 check(used between 0 and quota),status text not null default '正常');
 create table if not exists members(space integer references spaces,email text references users,role text,budget integer default 0,primary key(space,email));
 create table if not exists removed_budgets(space integer references spaces,email text references users,budget integer not null,primary key(space,email));
@@ -46,6 +57,9 @@ export const tables = [
   "members",
   "removed_budgets",
   "sessions",
+  "cas_sessions",
+  "client_settings",
+  "client_releases",
   "client_passes",
   "keys",
   "providers",

@@ -9,6 +9,8 @@
         TextOptions.TextFormattingMode="Display" KeyboardNavigation.TabNavigation="Cycle">
   <Window.Resources>
     <SolidColorBrush x:Key="Accent" Color="#3169D7"/>
+    <SolidColorBrush x:Key="PrimaryFill" Color="#202124"/>
+    <SolidColorBrush x:Key="PrimaryInk" Color="White"/>
     <SolidColorBrush x:Key="Line" Color="#D8DADE"/>
     <SolidColorBrush x:Key="Muted" Color="#656A73"/>
 
@@ -99,9 +101,9 @@
       </Setter>
     </Style>
     <Style x:Key="Primary" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
-      <Setter Property="Background" Value="#202124"/>
-      <Setter Property="BorderBrush" Value="#202124"/>
-      <Setter Property="Foreground" Value="White"/>
+      <Setter Property="Background" Value="{DynamicResource PrimaryFill}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource PrimaryFill}"/>
+      <Setter Property="Foreground" Value="{DynamicResource PrimaryInk}"/>
       <Setter Property="Margin" Value="0,6,0,0"/>
       <Setter Property="IsDefault" Value="{Binding IsVisible, RelativeSource={RelativeSource Self}, Mode=OneWay}"/>
     </Style>
@@ -156,8 +158,10 @@
     </Grid.RowDefinitions>
     <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
       <StackPanel Margin="36,28,36,0">
-        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,0,0,25">
-          <Border Width="38" Height="38" CornerRadius="9" Margin="0,0,12,0">
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,0,0,21">
+          <Image x:Name="BrandLogo" Visibility="Collapsed" Width="38" Height="38" Margin="0,0,12,0"
+                 Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality"/>
+          <Border x:Name="DefaultLogo" Width="38" Height="38" CornerRadius="9" Margin="0,0,12,0">
             <Border.Background>
               <LinearGradientBrush StartPoint="0,0" EndPoint="0.25,1">
                 <GradientStop Color="#62B0FF" Offset="0"/>
@@ -171,10 +175,17 @@
               <Path Fill="White" Data="F0 M9,6 H29 V32 H9 Z M14,11 H24 V27 H14 Z"/>
             </Grid>
           </Border>
-          <TextBlock VerticalAlignment="Center" FontSize="23" FontWeight="SemiBold">
-            <Run Text="OpenCode"/><Run Text=" Prism" FontWeight="Normal" Foreground="#4B5260"/>
-          </TextBlock>
+          <StackPanel VerticalAlignment="Center" MaxWidth="300">
+            <TextBlock x:Name="BrandName" FontSize="22" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"
+                       Text="OpenCode Prism"/>
+            <TextBlock x:Name="BrandSubtitle" Visibility="Collapsed" FontSize="12"
+                       Foreground="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,3,0,0"/>
+          </StackPanel>
         </StackPanel>
+        <Border x:Name="Notice" Visibility="Collapsed" Background="#F4F6F9" Padding="12,9" CornerRadius="8"
+                Margin="0,0,0,16">
+          <TextBlock x:Name="Announcement" TextWrapping="Wrap" FontSize="13" LineHeight="20"/>
+        </Border>
         <Grid x:Name="Body">
           <StackPanel x:Name="LoginPanel">
             <Label Content="服务地址" Target="{Binding ElementName=Address}"/>
@@ -186,7 +197,7 @@
               <Button x:Name="Login" Style="{StaticResource Primary}" AutomationProperties.Name="在浏览器中登录">
                 <StackPanel Orientation="Horizontal">
                   <TextBlock Text="在浏览器中登录"/>
-                  <Path Margin="9,0,0,0" VerticalAlignment="Center" Stroke="White" StrokeThickness="1.5"
+                  <Path Margin="9,0,0,0" VerticalAlignment="Center" Stroke="{DynamicResource PrimaryInk}" StrokeThickness="1.5"
                         StrokeLineJoin="Round" Data="M6,2 H1 V14 H13 V9 M8,1 H14 V7 M14,1 L6,9"/>
                 </StackPanel>
               </Button>
@@ -234,6 +245,22 @@
             <Button x:Name="Logout" Content="退出登录" Margin="0,10,0,0"/>
           </StackPanel>
         </Grid>
+        <StackPanel x:Name="ReleasePanel" Margin="0,17,0,0">
+          <Grid>
+            <TextBlock x:Name="CurrentVersion" FontSize="12" Foreground="{StaticResource Muted}"
+                       VerticalAlignment="Center"/>
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+              <Button x:Name="CheckUpdate" Content="检查更新" FontSize="12" Height="29" Width="84"
+                      FontWeight="Normal" Foreground="{StaticResource Muted}" BorderBrush="Transparent"/>
+              <Button x:Name="InstallUpdate" Content="下载并安装" FontSize="12" Height="29" Width="88"
+                      Visibility="Collapsed"/>
+              <Button x:Name="CancelUpdate" Content="取消下载" FontSize="12" Height="29" Width="84"
+                      Visibility="Collapsed"/>
+            </StackPanel>
+          </Grid>
+          <TextBlock x:Name="UpdateStatus" TextWrapping="Wrap" FontSize="12" Foreground="{StaticResource Muted}"
+                     LineHeight="18" Margin="0,6,0,0" Visibility="Collapsed"/>
+        </StackPanel>
       </StackPanel>
     </ScrollViewer>
     <Grid Grid.Row="1" MinHeight="36" MaxHeight="110">

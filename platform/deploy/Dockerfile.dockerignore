@@ -7,6 +7,9 @@
 !server.ts
 !oauth.ts
 !identity.ts
+!cas.ts
+!management.ts
+!release.ts
 !provider.ts
 !catalog.ts
 !profile.ts

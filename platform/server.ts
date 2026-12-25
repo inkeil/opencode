@@ -7,7 +7,8 @@ import { billingAction, billingView } from "./billing"
 import { gateway } from "./gateway"
 import { deviceAction } from "./device"
 import { account as actorFor, desktopRequest, desktopAction, exchange, newSession } from "./oauth"
-import { identityAction, begin, callbackResponse } from "./identity"
+import { identityAction, begin, callbackResponse, logoutUrl } from "./identity"
+import { clientAction, clientRoute, watchReleases } from "./management"
 
 const origin = new URL(Bun.env.PLATFORM_ORIGIN || "http://127.0.0.1:8787")
 const secure = origin.protocol === "https:"
@@ -92,8 +93,12 @@ async function consoleApi(req: Request, ip: string, client = false) {
   const sid = hash(new Bun.CookieMap(req.headers.get("cookie") || "").get(cookie) || "")
   if (action === "授权信息" || action === "桌面授权")
     return reply(await desktopAction(action, data, sid, origin.origin))
-  if (action === "快捷登录列表")
-    return reply({ providers: await rows("select id,name from login_providers where enabled=1 order by id") })
+  if (action === "快捷登录列表") {
+    const list = await rows<{ id: string; name: string; config: string }>(
+      "select id,name,config from login_providers where enabled=1 order by id",
+    )
+    return reply({ providers: list.map(({ id, name, config }) => ({ id, name, type: JSON.parse(config).type })) })
+  }
   if (action === "发起快捷登录") {
     const key = "oauth:" + ip
     const n = (attempts.get(key) || 0) + 1
@@ -131,8 +136,9 @@ async function consoleApi(req: Request, ip: string, client = false) {
     return transaction(async () => {
       const session = (await rows<{ email: string }>("select email from sessions where hash=?", sid))[0]
       if (session) await log(0, session.email, action, "控制台")
+      const leave = session ? await logoutUrl(sid) : undefined
       await run("delete from sessions where hash=?", sid)
-      return reply({}, "")
+      return reply({ logoutUrl: leave }, "")
     })
   }
   async function current() {
@@ -141,6 +147,8 @@ async function consoleApi(req: Request, ip: string, client = false) {
     return user
   }
   // Keep network requests and password hashing outside write transactions.
+  if (["客户端管理", "保存客户端配置", "发布客户端版本", "撤回客户端版本"].includes(action))
+    return reply(await clientAction(action, data, current))
   if (action === "匹配模型") {
     if (!(await current()).root) fail(403, "需要平台管理员权限")
     return reply(await matchModels(data))
@@ -384,6 +392,7 @@ export const server = Bun.serve({
   async fetch(req, server) {
     const path = new URL(req.url).pathname
     if (path.startsWith("/v1/")) return gateway(req, path)
+    if (path.startsWith("/api/client/")) return clientRoute(req)
     if (path === "/api/experimental/client/action")
       return consoleApi(req, server.requestIP(req)?.address || "local", true)
     if (path === "/api/experimental/console/action") return consoleApi(req, server.requestIP(req)?.address || "local")
@@ -427,4 +436,5 @@ export const server = Bun.serve({
   },
 })
 if (Bun.env.PORT === "0" && origin.origin === "http://127.0.0.1:0") origin.port = String(server.port)
+watchReleases()
 console.log("Agent Console", server.url.href)

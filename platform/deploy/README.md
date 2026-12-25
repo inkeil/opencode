@@ -1,5 +1,7 @@
 # 棱镜 Docker 部署
 
+校内访问时在本目录的 `.env` 设置 `PRISM_PUBLIC_ORIGIN=https://prism.example.edu`，替换为实际外部站点的根地址。在前置代理上配置证书并转发到本机回环端口。浏览器和 Windows 客户端均填写外部站点。默认仍是本机测试地址。更改外部站点会改变回调地址和客户端本地历史分区，须提前规划并重新登记。见[校园登录](../CAS.md)及[客户端管理与发布](../CLIENT_MANAGEMENT.md)。
+
 升级到浏览器授权版时，请同步更新客户端，旧客户端的密码登录接口已停用。平台管理员在「个人设置 → 平台登录方式」添加 GitHub 或通用 OAuth 2.0 应用，复制页面上的固定回调地址到第三方应用。成员先用原账号登录，在「我的快捷登录」绑定。客户端临时监听的本机端口无需映射。详见[登录与授权](../README.md#登录与授权)。
 
 在 Linux 使用 Docker Engine 和 Compose v2，在 Windows 使用 Docker Desktop 的 Linux 容器模式。需要支持 `docker compose up --wait` 的版本。运行目录为仓库中的 `platform/deploy`，请保留上级 `platform` 的服务源码。首次构建会使用 `oven/bun:1.4.4-slim`。切换 PostgreSQL 时还需要 `postgres:17-alpine`。

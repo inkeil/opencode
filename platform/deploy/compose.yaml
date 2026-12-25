@@ -8,7 +8,7 @@ x-app: &app
     PLATFORM_POSTGRES_URL_FILE: /run/prism/postgres.url
     PLATFORM_CONTAINER: "1"
     PLATFORM_HTTP_UPSTREAMS: "${PLATFORM_HTTP_UPSTREAMS:-}"
-    PLATFORM_ORIGIN: http://127.0.0.1:${PRISM_PORT:-8787}
+    PLATFORM_ORIGIN: "${PRISM_PUBLIC_ORIGIN:-http://127.0.0.1:${PRISM_PORT:-8787}}"
     PORT: "8787"
   security_opt: ["no-new-privileges:true"]
   cap_drop: [ALL]

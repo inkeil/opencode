@@ -1,4 +1,5 @@
 import { account, challenge, desktopRequest, newSession, nonce, pending } from "./oauth"
+import { type Cas, service, validateMobile, validateTicket } from "./cas"
 import { loginSecret, seal } from "./provider"
 import { fail, hash, log, rows, run, transaction } from "./store"
 
@@ -12,7 +13,7 @@ type Provider = {
   sealed: string
   revision: string
 }
-type Config = {
+type OAuth = {
   type: "github" | "oauth2"
   clientId: string
   authorizeUrl: string
@@ -43,12 +44,7 @@ function endpoint(input: Input, key: string) {
   return url.href
 }
 
-function config(input: Input): Config {
-  const type = input.type
-  const clientId = field(input, "clientId", 255)
-  if (!/^[!-~]+$/.test(clientId)) fail(400, "Client ID 格式错误")
-  if (type === "github") return { type, clientId, ...github }
-  if (type !== "oauth2") fail(400, "请选择登录类型")
+function subjectName(input: Input) {
   const subjectField = field(input, "subjectField", 64, true) || "sub"
   if (
     !/^[A-Za-z_][A-Za-z0-9_-]*$/.test(subjectField) ||
@@ -57,13 +53,46 @@ function config(input: Input): Config {
     )
   )
     fail(400, "请指定稳定、唯一的用户 ID 字段")
+  return subjectField
+}
+
+function config(input: Input): OAuth | Cas {
+  const type = input.type
+  if (type === "cas") {
+    const authorizeUrl = endpoint(input, "authorizeUrl")
+    const login = new URL(authorizeUrl)
+    const root = login.pathname.replace(/\/(?:login\/?)?$/, "") + "/"
+    function related(name: string) {
+      if (!field(input, name, 2048, true)) return ""
+      const url = endpoint(input, name)
+      if (new URL(url).origin !== login.origin) fail(400, "CAS 地址必须与登录入口同源")
+      return url
+    }
+    const publicKeyUrl = related("publicKeyUrl")
+    const subjectField = subjectName(input)
+    if (/^(?:iss|aud|iat|exp|nbf|nonce|jti)$/i.test(subjectField)) fail(400, "请指定 JWT 中的用户 ID 字段")
+    return {
+      type,
+      authorizeUrl,
+      validateUrl: related("validateUrl") || login.origin + root + "serviceValidate",
+      logoutUrl: related("logoutUrl"),
+      publicKeyUrl,
+      issuer: publicKeyUrl ? field(input, "issuer", 512) : "",
+      audience: publicKeyUrl ? field(input, "audience", 512) : "",
+      subjectField,
+    }
+  }
+  const clientId = field(input, "clientId", 255)
+  if (!/^[!-~]+$/.test(clientId)) fail(400, "Client ID 格式错误")
+  if (type === "github") return { type, clientId, ...github }
+  if (type !== "oauth2") fail(400, "请选择登录类型")
   return {
     type,
     clientId,
     authorizeUrl: endpoint(input, "authorizeUrl"),
     tokenUrl: endpoint(input, "tokenUrl"),
     userUrl: endpoint(input, "userUrl"),
-    subjectField,
+    subjectField: subjectName(input),
   }
 }
 
@@ -77,17 +106,18 @@ async function save(input: Input, id: string, previous?: Provider) {
   const cfg = config(input)
   const json = JSON.stringify(cfg)
   if (previous && previous.config !== json) fail(409, "应用或身份来源变更时，请使用新的登录方式标识")
-  const scope = cfg.type === "github" ? "read:user" : field(input, "scope", 500, true)
+  const scope = cfg.type === "github" ? "read:user" : cfg.type === "cas" ? "" : field(input, "scope", 500, true)
   if (scope && !/^[\x21\x23-\x5b\x5d-\x7e]+(?: [\x21\x23-\x5b\x5d-\x7e]+)*$/.test(scope))
     fail(400, "请用空格分隔授权范围")
-  const key = field(input, "clientSecret", 4096, !!previous)
+  const key = field(input, "clientSecret", 4096, !!previous || cfg.type === "cas")
+  if (cfg.type === "cas" && key) fail(400, "CAS 不使用 Client Secret")
   if (
     key &&
     (!/^[!-~]+$/.test(key) ||
       [id, name, scope, ...Object.values(cfg)].some((v) => v === key || (key.length >= 8 && v.includes(key))))
   )
     fail(400, "请检查 Client Secret 格式，勿将密钥填入公开字段")
-  const sealed = key ? await seal("oauth:" + id, { url: json, key }) : previous!.sealed
+  const sealed = previous && !key ? previous.sealed : await seal("oauth:" + id, { url: json, key })
   await run(
     "insert into login_providers(id,name,config,scope,sealed,enabled,revision) values(?,?,?,?,?,?,?) on conflict(id) do update set name=excluded.name,scope=excluded.scope,sealed=excluded.sealed,enabled=excluded.enabled,revision=excluded.revision",
     id,
@@ -145,20 +175,39 @@ export async function identityAction(
   return { ok: true }
 }
 
-type Flow = { id: string; revision: string; verifier: string; browser: string; sid?: string; back: string }
+type Flow = {
+  id: string
+  revision: string
+  verifier: string
+  browser: string
+  sid?: string
+  back: string
+  mobile: boolean
+}
 const flows = pending<Flow>(300000)
+
+export async function logoutUrl(sid: string) {
+  const [row] = await rows<{ config: string }>(
+    "select p.config from cas_sessions s join login_providers p on s.provider=p.id where s.hash=? and p.enabled=1",
+    sid,
+  )
+  if (!row) return
+  const cfg = config(JSON.parse(row.config))
+  if (cfg.type === "cas" && cfg.logoutUrl) return cfg.logoutUrl
+}
 
 function browserCookie(origin: string) {
   const url = new URL(origin)
   return url.protocol === "https:" ? "__Secure-prism-flow" : "prism-flow-" + url.port
 }
-function cookie(origin: string, id: string, value: string) {
+const destination = (id: string, mobile: boolean) => (mobile ? base + id + "/mobile" : callback(id))
+function cookie(origin: string, path: string, value: string) {
   return (
     browserCookie(origin) +
     "=" +
     value +
     "; HttpOnly; Path=" +
-    callback(id) +
+    path +
     "; SameSite=Lax; Max-Age=" +
     (value ? 300 : 0) +
     (origin.startsWith("https:") ? "; Secure" : "")
@@ -174,17 +223,27 @@ export async function begin(input: Input, sid: string, origin: string) {
   if (bind && !(await account(sid))) fail(401, "请先登录再绑定")
   const back = !bind && input.query ? "/oauth/authorize" + desktopRequest(input.query).query : "/"
   const cfg = config(JSON.parse(provider.config))
+  const mobile = input.mobile === true
+  if (mobile && (cfg.type !== "cas" || !cfg.publicKeyUrl)) fail(400, "此登录方式未启用移动端 JWT")
+  const path = destination(id, mobile)
   const verifier = nonce()
   const browser = nonce()
   const state = flows.issue({
     id,
+    mobile,
     revision: provider.revision,
     verifier,
     browser: hash(browser),
     sid: bind ? sid : undefined,
     back,
   })
+  const headers = { "cache-control": "no-store", "set-cookie": cookie(origin, path, browser) }
+  if (mobile) return Response.json({ nonce: state, callback: origin + path }, { headers })
   const location = new URL(cfg.authorizeUrl)
+  if (cfg.type === "cas") {
+    location.searchParams.set("service", service(origin, path, state))
+    return Response.json({ location: location.href }, { headers })
+  }
   location.search = new URLSearchParams({
     response_type: "code",
     client_id: cfg.clientId,
@@ -194,14 +253,10 @@ export async function begin(input: Input, sid: string, origin: string) {
     code_challenge: challenge(verifier),
     ...(provider.scope ? { scope: provider.scope } : {}),
   }).toString()
-  return Response.json(
-    { location: location.href },
-    { headers: { "cache-control": "no-store", "set-cookie": cookie(origin, id, browser) } },
-  )
+  return Response.json({ location: location.href }, { headers })
 }
 
-async function subjectFor(p: Provider, flow: Flow, code: string, origin: string) {
-  const cfg = config(JSON.parse(p.config))
+async function subjectFor(p: Provider, cfg: OAuth, flow: Flow, code: string, origin: string) {
   const signal = AbortSignal.timeout(15000)
   const headers = { accept: "application/json", "user-agent": "OpenCode-Prism" }
   async function read(url: string, init: RequestInit) {
@@ -278,7 +333,10 @@ async function complete(flow: Flow, subject: string): Promise<Result> {
   if (!owner) return { status: "unbound" }
   if (!(await rows("select 1 from users where email=? and status='正常'", owner.email)).length)
     return { status: "failed" }
-  return { status: "login", token: await newSession(owner.email, "快捷登录 " + p.id) }
+  const token = await newSession(owner.email, "快捷登录 " + p.id)
+  if (JSON.parse(p.config).type === "cas")
+    await run("insert into cas_sessions(hash,provider) values(?,?)", hash(token), p.id)
+  return { status: "login", token }
 }
 
 // Bind the external response to this provider, this browser and the original
@@ -287,26 +345,58 @@ export async function callbackResponse(req: Request, origin: string, sessionCook
   const url = new URL(req.url)
   const params = url.searchParams
   const browser = new Bun.CookieMap(req.headers.get("cookie") || "").get(browserCookie(origin))
-  if (req.method !== "GET" || !browser || params.getAll("state").length !== 1) fail(400, "无效的登录请求，请重新发起")
-  const flow = flows.take(params.get("state")!, (f) => callback(f.id) === url.pathname && hash(browser) === f.browser)
+  if (!browser) fail(400, "无效的登录请求，请重新发起")
+  const mobile = url.pathname.endsWith("/mobile")
+  let state = params.get("state") || ""
+  let jwt = ""
+  if (mobile) {
+    if (
+      req.method !== "POST" ||
+      req.headers.get("origin") !== origin ||
+      req.headers.get("content-type") !== "application/json" ||
+      url.search
+    )
+      fail(403, "移动登录来源或格式错误")
+    if (Number(req.headers.get("content-length")) > 18000) fail(400, "移动登录请求过长")
+    const data = await req.json().catch(() => null)
+    if (!data || typeof data !== "object") fail(400, "移动登录请求无效")
+    state = field(data, "nonce", 43)
+    jwt = field(data, "jwt", 16384)
+  } else if (req.method !== "GET" || params.getAll("state").length !== 1) fail(400, "无效的登录请求，请重新发起")
+  const flow = flows.take(
+    state,
+    (f) => f.mobile === mobile && destination(f.id, mobile) === url.pathname && hash(browser) === f.browser,
+  )
   if (!flow) fail(400, "登录请求已失效，请重新发起")
   const headers = new Headers({
     "cache-control": "no-store",
     "referrer-policy": "no-referrer",
-    "set-cookie": cookie(origin, flow.id, ""),
+    "set-cookie": cookie(origin, url.pathname, ""),
   })
   function redirect(result: Result) {
     if (result.token) headers.append("set-cookie", sessionCookie(result.token))
-    headers.set("location", origin + flow!.back + "#oauth=" + result.status + (flow!.sid ? "&mode=bind" : ""))
+    const location = origin + flow!.back + "#oauth=" + result.status + (flow!.sid ? "&mode=bind" : "")
+    if (mobile) return Response.json({ status: result.status, location }, { headers })
+    headers.set("location", location)
     return new Response(null, { status: 303, headers })
   }
   if (params.has("error")) return redirect({ status: params.get("error") === "access_denied" ? "denied" : "failed" })
-  const code = params.get("code")
-  if (params.getAll("code").length !== 1 || !code || code.length > 4096) return redirect({ status: "failed" })
   try {
     const p = await get(flow.id)
     if (!p?.enabled || p.revision !== flow.revision) return redirect({ status: "failed" })
-    const subject = await subjectFor(p, flow, code, origin)
+    const cfg = config(JSON.parse(p.config))
+    let subject: string
+    if (cfg.type === "cas") {
+      if (!mobile && (params.getAll("ticket").length !== 1 || params.has("code"))) return redirect({ status: "failed" })
+      subject = mobile
+        ? await validateMobile(cfg, state, jwt)
+        : await validateTicket(cfg, service(origin, url.pathname, state), params.get("ticket")!)
+    } else {
+      const code = params.get("code")
+      if (mobile || params.getAll("code").length !== 1 || !code || code.length > 4096)
+        return redirect({ status: "failed" })
+      subject = await subjectFor(p, cfg, flow, code, origin)
+    }
     return redirect(await transaction(() => complete(flow, subject)))
   } catch {
     return redirect({ status: "failed" })

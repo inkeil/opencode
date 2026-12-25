@@ -1,6 +1,7 @@
 import { useState } from "react"
 import { Mail, LockKeyhole, Eye, EyeOff, ArrowRight, LoaderCircle, Plus, Globe2, Monitor } from "lucide-react"
 import { useConsole } from "./context"
+import { Announcement, BrandIcon, useBrand } from "./Brand"
 import { QuickLogin, useQuickLogin } from "./QuickLogin"
 import LoginMethods from "./LoginMethods"
 import { Button, Badge, CopyValue, Modal, Panel, Field, Empty, Notice, Search, date } from "./ui"
@@ -54,28 +55,30 @@ function PrismArt() {
   )
 }
 export function LoginLayout({ children, wide }) {
+  const { brand } = useBrand()
   return (
     <main className="grid min-h-dvh bg-white md:grid-cols-[46%_1fr]">
       <div className="artwork hidden flex-col justify-between p-10 text-white md:flex xl:p-16">
         <div className="flex items-center gap-3 text-xl font-semibold">
-          <img src="/prism.svg" alt="" className="size-9" />
-          棱镜 <span className="text-base font-normal tracking-wider text-emerald-100/75">Prism</span>
+          <BrandIcon logoUrl={brand.logoUrl} className="size-9" />
+          <span className="wrap-anywhere">{brand.name}</span>
         </div>
         <div className="flex flex-col items-center py-8">
           <PrismArt />
           <div className="mt-5 text-center">
-            <h2 className="text-[26px] font-semibold tracking-tight lg:text-3xl">团队模型工作台</h2>
+            <h2 className="text-[26px] font-semibold tracking-tight wrap-anywhere lg:text-3xl">{brand.subtitle}</h2>
             <p className="mt-3 text-[14px] leading-relaxed text-emerald-50/75">集中管理模型接入、成员权限与用量预算</p>
           </div>
         </div>
-        <div className="text-xs tracking-wider text-emerald-50/60">OpenCode Prism</div>
+        <div className="text-xs tracking-wider wrap-anywhere text-emerald-50/75">{brand.name}</div>
       </div>
       <div className="flex items-center justify-center p-6">
         <div className={wide ? "w-full max-w-[420px]" : "w-full max-w-[360px]"}>
           <div className="mb-10 flex items-center gap-2 text-lg font-semibold md:hidden">
-            <img src="/prism.svg" className="size-8" alt="" />
-            棱镜 Prism
+            <BrandIcon logoUrl={brand.logoUrl} />
+            <span className="wrap-anywhere">{brand.name}</span>
           </div>
+          <Announcement />
           {children}
         </div>
       </div>
@@ -83,11 +86,30 @@ export function LoginLayout({ children, wide }) {
   )
 }
 
-export function Login({ error }) {
+function CampusLogout({ url }) {
+  let target
+  try {
+    target = new URL(url)
+    if (target.protocol !== "https:" || target.username || target.password || target.search || target.hash) return null
+  } catch {
+    return null
+  }
+  return (
+    <Notice className="mb-5" tone="amber">
+      已退出控制台。校园账号可能仍在登录，注销会影响其他校园系统。
+      <a href={target.href} target="_blank" rel="noopener noreferrer" className="ml-1 font-medium underline">
+        同时注销校园账号
+      </a>
+    </Notice>
+  )
+}
+
+export function Login({ error, logoutUrl }) {
   const { act, busy } = useConsole()
   const quick = useQuickLogin()
   return (
     <LoginLayout>
+      {logoutUrl && <CampusLogout url={logoutUrl} />}
       <h1 className="text-[28px] font-semibold tracking-tight">登录控制台</h1>
       <p className="mt-2 mb-8 text-slate-500">使用平台账号进入你的工作区</p>
       <LoginForm
@@ -315,7 +337,7 @@ export function Keys() {
     <div className="space-y-5">
       <Panel
         title="密钥管理"
-        description="第三方应用使用 API 密钥调用工作区模型。Prism 客户端可直接用账号登录。"
+        description="第三方应用使用 API 密钥调用工作区模型。桌面客户端可直接用账号登录。"
         actions={
           <Button onClick={() => set({})}>
             <Plus size={16} />

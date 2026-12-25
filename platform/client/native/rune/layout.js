@@ -36,7 +36,7 @@ const templates = {
 
 // Extend Rune's own session list and project picker. The host owns drafts,
 // navigation history, key bindings and the project a conversation belongs to.
-module.exports = function layout(ctx, openAccount, workspaceName) {
+module.exports = function layout(ctx, openAccount, workspaceName, policy = () => ({})) {
   const commands = ctx.GetService("Commands")
   const layout = ctx.GetService("Layout")
   const theme = ctx.GetService("Theme")
@@ -58,7 +58,7 @@ module.exports = function layout(ctx, openAccount, workspaceName) {
     violet: ["#7945bd", "#bd9afa"],
   }
   function ink(tone) {
-    if (!prefs.Get().colorIcons) return "icon-base"
+    if (policy().colorIcons === false || !prefs.Get().colorIcons) return "icon-base"
     theme.Changed.Version()
     return colors[tone][theme.IsDark() ? 1 : 0]
   }
@@ -122,7 +122,7 @@ module.exports = function layout(ctx, openAccount, workspaceName) {
           },
         }),
       ]
-      if (prefs.Get().templates && empty() && (agent === "build" || agent === office)) {
+      if (policy().templates !== false && prefs.Get().templates && empty() && (agent === "build" || agent === office)) {
         for (const [index, [text, icon, prompt]] of templates[agent].entries()) {
           controls.push(
             action(
@@ -130,7 +130,7 @@ module.exports = function layout(ctx, openAccount, workspaceName) {
               icon,
               ["blue", "violet", "green"][index],
               () => {
-                if (agent !== composer.Agent() || !empty()) return
+                if (policy().templates === false || agent !== composer.Agent() || !empty()) return
                 composer.InsertText(prompt)
                 composer.Focus()
               },
@@ -204,10 +204,10 @@ module.exports = function layout(ctx, openAccount, workspaceName) {
             },
             [
               ui.box({ w: 28, h: 28, radius: 8, fill: "accent-subtle", center: true }, [
-                ui.icon("cube", { size: 16, color: "accent" }),
+                ui.icon("cube", { size: 16, color: policy().accent || "accent" }),
               ]),
               ui.col({ grow: 1, shrink: true, minW: 0, gap: 1 }, [
-                ui.text(name || "OpenCode Prism", {
+                ui.text(name || policy().name || "OpenCode Prism", {
                   size: 13,
                   weight: "medium",
                   w: "full",
@@ -236,7 +236,7 @@ module.exports = function layout(ctx, openAccount, workspaceName) {
     id: "quick-start",
     at: "new-session.composer.after",
     render: (_view, props) => {
-      if (!prefs.Get().quickStart) return null
+      if (policy().quickStart === false || !prefs.Get().quickStart) return null
       const open = () => {
         if (props.server) layout.OpenProject(props.server, "打开项目文件夹")
         else commands.Run("select-project")
@@ -334,11 +334,12 @@ module.exports = function layout(ctx, openAccount, workspaceName) {
           ),
           ...rows.map(({ id, key, title, description }) =>
             ui.settingsRow(
-              { id, title, description },
+              { id, title, description: policy()[key] === false ? "平台已关闭此功能，个人偏好保留。" : description },
               ui.switch({
                 key,
                 label: title,
-                checked: prefsNow[key],
+                checked: policy()[key] !== false && prefsNow[key],
+                disabled: policy()[key] === false,
                 onChange: (e) => change(key, e.checked === true),
               }),
             ),

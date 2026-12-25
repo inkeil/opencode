@@ -37,6 +37,9 @@ const keys: Record<Table, string> = {
   members: "space,email",
   removed_budgets: "space,email",
   sessions: "hash",
+  cas_sessions: "hash",
+  client_settings: "slot",
+  client_releases: "channel,version",
   client_passes: "id",
   keys: "id",
   providers: "name",
@@ -136,12 +139,12 @@ export async function transfer(source: Backend, target: Backend, backup: boolean
       await target.initialize(true)
       let total = 0
       for (const table of tables) {
-        if (backup && (table === "sessions" || table === "client_passes")) continue
+        if (backup && ["sessions", "cas_sessions", "client_passes"].includes(table)) continue
         phase = "表 " + table + " 结构或数据校验失败，请核对版本、权限和空间"
         const fields = await columns(target, table)
         const origin = await columns(source, table)
         // Read-only backups may predate model profiles or external sign-in.
-        if (["model_profiles", "login_providers", "login_identities"].includes(table) && !origin.length) continue
+        if (["model_profiles", "login_providers", "login_identities", "cas_sessions", "client_settings", "client_releases"].includes(table) && !origin.length) continue
         if (!fields.length || origin.length !== fields.length || !fields.every((k) => origin.includes(k))) throw Error()
         const input = await scan(source, table, fields, target)
         const output = await scan(target, table, fields)

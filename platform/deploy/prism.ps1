@@ -81,6 +81,6 @@ if ($Mode -ne 'start' -and $Mode -ne $engine) {
 }
 Start-PrismServer
 if ($engine -eq 'sqlite') { Invoke-PrismCompose --profile postgres stop postgres }
-$port = if ($env:PRISM_PORT) { $env:PRISM_PORT } else { '8787' }
-Write-Host "服务已就绪  http://127.0.0.1:$port  ($engine)"
+$site = Invoke-PrismCompose exec -T server printenv PLATFORM_ORIGIN
+Write-Host "服务已就绪  $site  ($engine)"
 if ($backup) { Copy-PrismBackup $backup }

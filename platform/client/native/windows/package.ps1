@@ -1,7 +1,10 @@
 #Requires -Version 7.2
 param(
     [Parameter(Mandatory)][string]$Tools,
-    [Parameter(Mandatory)][string]$Output
+    [Parameter(Mandatory)][string]$Output,
+    [string]$ClientVersion = '2.6.8',
+    [ValidateSet('stable', 'beta')][string]$Channel = 'stable',
+    [string]$ReleasePublicKey
 )
 
 $ErrorActionPreference = 'Stop'
@@ -20,6 +23,7 @@ $bun = Join-Path $Tools 'bun.exe'
 $license = Join-Path $Tools 'BUN-LICENSE.md'
 $launcher = Join-Path $PSScriptRoot 'Prism.cs'
 $login = Join-Path $PSScriptRoot 'Login.cs'
+$managed = Join-Path $PSScriptRoot 'Managed.cs'
 $xaml = Join-Path $PSScriptRoot 'Login.xaml'
 $setup = Join-Path $PSScriptRoot 'setup.nsi'
 $sources = @(
@@ -34,7 +38,7 @@ if ([IO.Path]::GetExtension($Output) -ne '.exe' -or
     throw '请在桌面端源文件夹之外指定独立的 .exe 输出文件。'
 }
 $inputs = @(
-    $csc, $nsis, $icon, $bun, $license, $launcher, $login, $xaml, $setup
+    $csc, $nsis, $icon, $bun, $license, $launcher, $login, $managed, $xaml, $setup
     "$desktop\opencode-desktop.exe", "$desktop\opencode-desktop.dll", "$desktop\opencode-cli.exe"
     "$desktop\opencode-cli.version", "$desktop\LICENSE", "$desktop\THIRD_PARTY_NOTICES.md"
     foreach ($path in $sources) { Join-Path $platform $path }
@@ -53,6 +57,33 @@ if ($version -notmatch '^\d+\.\d+\.\d+$') { throw "不支持的 OpenCode 版本�
 $package = Get-Content -LiteralPath "$platform\..\package.json" -Raw -Encoding utf8 | ConvertFrom-Json
 if ($package.version -and $package.version -ne $version) {
     throw "仓库版本 $($package.version) 和桌面包版本 $version 不一致。"
+}
+
+# Keep the distribution version and update trust anchor independent of the bundled OpenCode CLI.
+$Channel = $Channel.ToLowerInvariant()
+if ($ClientVersion -notmatch '\A(?:0|[1-9][0-9]{0,4})(?:\.(?:0|[1-9][0-9]{0,4})){2}\z' -or
+    ($ClientVersion.Split('.') | Where-Object { [int]$_ -gt 65534 })) {
+    throw '客户端版本必须是三段数字，例如 2.6.8，每段最大 65534。'
+}
+$modulus = ''
+$exponent = ''
+if ($ReleasePublicKey) {
+    $pem = (Get-Content -LiteralPath $ReleasePublicKey -Raw -Encoding ascii).Trim()
+    if ($pem -cnotmatch '\A-----BEGIN PUBLIC KEY-----\s+[A-Za-z0-9+/=\s]+-----END PUBLIC KEY-----\z') {
+        throw 'ReleasePublicKey 只接受 PEM 格式的 RSA 公钥（SubjectPublicKeyInfo）。请勿将私钥交给客户端打包脚本。'
+    }
+    $rsa = [Security.Cryptography.RSA]::Create()
+    try {
+        $rsa.ImportFromPem($pem)
+        if ($rsa.KeySize -lt 2048 -or $rsa.KeySize -gt 4096) { throw '请使用 2048 至 4096 位 RSA 发布公钥。' }
+        $public = $rsa.ExportParameters($false)
+        $modulus = [Convert]::ToBase64String($public.Modulus)
+        $exponent = [Convert]::ToBase64String($public.Exponent)
+    } finally {
+        $rsa.Dispose()
+    }
+} else {
+    Write-Warning '未指定发布公钥。客户端仍可获取品牌与更新提示，不能下载安装更新。'
 }
 
 # The CLI writes a log even for --version. Keep that state outside the payload.
@@ -92,10 +123,21 @@ if ($package.packageManager -match '^bun@(\d+\.\d+\.\d+)' -and $bunVersion -ne $
     throw "Bun 版本 $bunVersion 与仓库指定的 $($package.packageManager) 不一致。"
 }
 
-Write-Host "OpenCode $version / Bun $bunVersion"
+Write-Host "Prism $ClientVersion ($Channel) / OpenCode $version / Bun $bunVersion"
+$metadata = Join-Path $build 'Build.cs'
+@"
+[assembly: System.Reflection.AssemblyFileVersion("$ClientVersion.0")]
+[assembly: System.Reflection.AssemblyInformationalVersion("$ClientVersion")]
+static class Build {
+    public const string Version = "$ClientVersion";
+    public const string Channel = "$Channel";
+    public const string Modulus = "$modulus";
+    public const string Exponent = "$exponent";
+}
+"@ | Set-Content -LiteralPath $metadata -Encoding utf8
 $framework = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319"
 $references = @('/r:System.Xaml.dll','/r:System.Web.Extensions.dll',"/r:$framework\WPF\WindowsBase.dll", "/r:$framework\WPF\PresentationCore.dll", "/r:$framework\WPF\PresentationFramework.dll")
-& $csc /nologo /target:winexe /platform:x64 /optimize+ /codepage:65001 @references "/resource:$xaml,Login.xaml" "/win32icon:$icon" "/out:$stage\Prism.exe" $launcher $login
+& $csc /nologo /target:winexe /platform:x64 /optimize+ /codepage:65001 @references "/resource:$xaml,Login.xaml" "/win32icon:$icon" "/out:$stage\Prism.exe" $launcher $login $managed $metadata
 if ($LASTEXITCODE -ne 0) { throw "启动器编译失败，退出码 $LASTEXITCODE" }
 Copy-Item -LiteralPath $desktop -Destination "$stage\desktop" -Recurse -Force
 $null = [IO.Directory]::CreateDirectory("$stage\runtime")
@@ -123,7 +165,7 @@ $manifest = @(
 )
 Set-Content -LiteralPath "$build\files.nsh" -Value $manifest -Encoding utf8BOM
 $null = [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($Output))
-& $nsis /V3 /INPUTCHARSET UTF8 "/DSTAGE=$stage" "/DOUT=$Output" "/DVERSION=$version" "/DICON=$icon" $setup
+& $nsis /V3 /INPUTCHARSET UTF8 "/DSTAGE=$stage" "/DOUT=$Output" "/DVERSION=$ClientVersion" "/DCHANNEL=$Channel" "/DICON=$icon" $setup
 if ($LASTEXITCODE -ne 0) { throw "安装包编译失败，退出码 $LASTEXITCODE" }
 Write-Host "OUTPUT=$Output"
 Write-Host "SHA256=$((Get-FileHash -LiteralPath $Output -Algorithm SHA256).Hash)"

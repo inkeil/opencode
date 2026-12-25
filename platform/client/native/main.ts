@@ -142,7 +142,29 @@ async function run() {
   }
 }
 
+// Public display preferences use a separate request. Never send platform tokens or trigger model refresh.
+async function display(server: string) {
+  const response = await fetch(server + "/api/client/bootstrap", { redirect: "error", signal: AbortSignal.timeout(5000) })
+  if (!response.ok || !response.body) return
+  const chunks: Uint8Array[] = []
+  let size = 0
+  for await (const chunk of response.body) {
+    if ((size += chunk.byteLength) > 16384) return
+    chunks.push(chunk)
+  }
+  const { brand, config } = JSON.parse(Buffer.concat(chunks).toString("utf8"))
+  if (typeof brand?.name !== "string" || !brand.name.trim() || brand.name.length > 36 ||
+    typeof brand.accent !== "string" || !/^#[\da-f]{6}$/i.test(brand.accent) ||
+    typeof config?.announcement !== "string" || config.announcement.length > 300 ||
+    ["showTemplates", "showQuickStart", "colorIcons"].some((key) => typeof config[key] !== "boolean")) return
+  return {
+    name: brand.name, accent: brand.accent, announcement: config.announcement,
+    templates: config.showTemplates, quickStart: config.showQuickStart, colorIcons: config.colorIcons,
+  }
+}
+
 async function showWorkspace(service: Service) {
+  const endpoint = origin
   const directory = mkdtempSync(join(home, "plugins-"))
   const plugin = join(directory, "prism")
   const key = crypto.randomUUID()
@@ -165,10 +187,14 @@ async function showWorkspace(service: Service) {
       const result = (data?: Summary, error?: string) =>
         Response.json({ data, error, running: true },
           { headers: { "Cache-Control": "no-store" } })
+      const input = await req.json().catch(() => null)
+      if (!input) return result(undefined, "请求无效")
+      if (input.action === "display")
+        return Response.json({ display: await display(endpoint).catch(() => undefined) }, { headers: { "Cache-Control": "no-store" } })
       if (busy || state.next || state.returning) return result(undefined, "切换中，请先关闭原工作区窗口")
       busy = true
       try {
-        const data = await account(await req.json())
+        const data = await account(input)
         if (state.next || state.returning) {
           // Ask the host to close only our desktop, preserving native save prompts.
           setTimeout(() => {
