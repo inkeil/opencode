@@ -44,7 +44,13 @@ const file = join(dir, new Bun.CryptoHasher("sha256").update(origin).digest("hex
 // Native login is private to the current desktop process, even on a shared CLI profile.
 let native = false
 let memory: Account | undefined
-export function nativeSession(input: string) {
+let renew: ((force: boolean) => Promise<void>) | undefined
+
+export function nativeRenew(callback: typeof renew) {
+  if (native) renew = callback
+}
+
+export function nativeSession(input: string, resume?: unknown) {
   try {
     origin = address(input)
   } catch {
@@ -52,6 +58,21 @@ export function nativeSession(input: string) {
   }
   native = true
   memory = undefined
+  renew = undefined
+  if (resume === undefined) return
+  const account = resume as Partial<Account> | null
+  if (
+    !account ||
+    typeof account.token !== "string" ||
+    !/^[a-f0-9]{64}$/i.test(account.token) ||
+    typeof account.expires !== "number" ||
+    !Number.isSafeInteger(account.expires) ||
+    account.expires <= Date.now() ||
+    (account.space !== undefined && !Number.isSafeInteger(account.space)) ||
+    (account.model !== undefined && typeof account.model !== "string")
+  )
+    throw new ClientError("更新前的登录已失效，请重新登录", 401)
+  memory = { token: account.token, expires: account.expires, space: account.space, model: account.model }
 }
 function forget() {
   if (native) memory = undefined
@@ -59,7 +80,7 @@ function forget() {
 }
 
 export function saved(): Account | undefined {
-  if (native) return memory && memory.expires > Date.now() ? memory : undefined
+  if (native) return memory && (renew || memory.expires > Date.now()) ? memory : undefined
   if (!Bun.file(file).size) return
   const account = JSON.parse(readFileSync(file, "utf8"))
   if (account.expires > Date.now()) return account
@@ -67,7 +88,9 @@ export function saved(): Account | undefined {
 }
 function save(account: Account) {
   if (native) {
-    memory = account
+    // The running relay and workspace selector share the same live access token.
+    if (memory?.token === account.token) Object.assign(memory, account)
+    else memory = account
     return
   }
   mkdirSync(dir, { recursive: true, mode: 0o700 })
@@ -83,8 +106,22 @@ export class ClientError extends Error {
     super(message)
   }
 }
+export async function ensureAccess(account: Account) {
+  if (account === memory && renew) await renew(false)
+}
 export async function request<T>(action: string, data: object, account?: Account): Promise<T> {
-  return send<T>(origin, action, data, account)
+  const issuer = origin
+  if (!account || account !== memory || !renew || ["退出", "休眠", "断开"].includes(action))
+    return send<T>(issuer, action, data, account)
+  await ensureAccess(account)
+  const token = account.token
+  try {
+    return await send<T>(issuer, action, data, account)
+  } catch (err) {
+    if (!(err instanceof ClientError) || err.status !== 401 || account !== memory || !renew) throw err
+    if (account.token === token) await renew(true)
+    return send<T>(issuer, action, data, account)
+  }
 }
 async function send<T>(issuer: string, action: string, data: object, account?: Account): Promise<T> {
   const res = await fetch(issuer + "/api/experimental/client/action", {
@@ -101,7 +138,7 @@ async function send<T>(issuer: string, action: string, data: object, account?: A
     throw new ClientError("无法连接 " + issuer + "，请检查平台地址和网络")
   })
   const body = await res.json().catch(() => null)
-  if (res.status === 401 && issuer === origin && account && saved()?.token === account.token) forget()
+  if (res.status === 401 && !renew && issuer === origin && account && saved()?.token === account.token) forget()
   if (!res.ok || !body) throw new ClientError(body?.error?.message || "平台响应异常", res.status)
   return body
 }

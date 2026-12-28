@@ -194,6 +194,9 @@
             <StackPanel x:Name="StartPanel">
               <TextBlock x:Name="ServerHint" Text="请确认服务地址可信，授权后在此选择工作区。" TextWrapping="Wrap"
                          FontSize="13" LineHeight="20" Foreground="{StaticResource Muted}" Margin="0,-6,0,12"/>
+              <CheckBox x:Name="RememberDevice" Margin="0,0,0,13" FontSize="13" VerticalContentAlignment="Center"
+                        IsChecked="False" Content="记住此设备 30 天（仅限个人电脑）"
+                        ToolTip="仅在个人电脑上使用。连续 7 天未使用或主动退出登录后，需要重新授权。"/>
               <Button x:Name="Login" Style="{StaticResource Primary}" AutomationProperties.Name="在浏览器中登录">
                 <StackPanel Orientation="Horizontal">
                   <TextBlock Text="在浏览器中登录"/>

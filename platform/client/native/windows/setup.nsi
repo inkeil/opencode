@@ -7,6 +7,7 @@ CRCCheck force
 !include "MUI2.nsh"
 !include "x64.nsh"
 !include "FileFunc.nsh"
+!include "WordFunc.nsh"
 
 !include "${STAGE}\..\brand.nsh"
 !define ARP "Software\Microsoft\Windows\CurrentVersion\Uninstall\OpenCodePrism"
@@ -50,6 +51,8 @@ VIAddVersionKey /LANG=2052 "LegalCopyright" "${COPYRIGHT}"
 
 Var Problem
 Var AppMutex
+Var UpdateMode
+Var LockTries
 
 Function .onInit
   ${IfNot} ${RunningX64}
@@ -59,6 +62,20 @@ Function .onInit
   ${EndIf}
   SetShellVarContext current
   SetRegView 64
+  ${GetParameters} $0
+  ClearErrors
+  ${GetOptions} $0 "/PRISMUPDATE" $1
+  ${IfNot} ${Errors}
+    ${IfNot} ${Silent}
+    ${OrIf} $1 != ""
+      MessageBox MB_OK|MB_ICONSTOP "更新参数无效，请从客户端重新检查更新。"
+      SetErrorLevel 1
+      Abort
+    ${EndIf}
+    StrCpy $UpdateMode 1
+    StrCpy $LockTries 120
+  ${EndIf}
+  ClearErrors
 FunctionEnd
 
 Function un.onInit
@@ -91,6 +108,19 @@ Function ${prefix}LockApp
     Return
   busy:
     System::Call 'kernel32::CloseHandle(p $AppMutex)'
+    !if "${prefix}" == ""
+      ; The launcher starts this installer just before its own executable is unlocked.
+      ${If} $UpdateMode == 1
+        ${If} $LockTries > 0
+          IntOp $LockTries $LockTries - 1
+          Sleep 250
+          Goto retry
+        ${EndIf}
+        MessageBox MB_OK|MB_ICONEXCLAMATION "客户端或后台任务仍在运行，或安装目录不可写。更新已停止，账号配置和历史记录保留。请保存工作、关闭客户端后重新检查更新。"
+        SetErrorLevel 32
+        Abort
+      ${EndIf}
+    !endif
     MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "客户端正在运行或安装文件被占用。请退出客户端及其后台任务，确认目录可写，然后重试。" /SD IDCANCEL IDRETRY retry
     SetErrorLevel 32
     Abort
@@ -177,6 +207,31 @@ FunctionEnd
 !insertmacro SharedFunctions ""
 !insertmacro SharedFunctions "un."
 
+; Recheck machine state under the same lock as the file replacement. A second
+; installer may have completed while we waited for the desktop to close.
+Function CheckUpdateTarget
+  ReadRegStr $0 HKCU "${ARP}" "InstallLocation"
+  StrCmp $0 $INSTDIR 0 invalid
+  ReadINIStr $0 "$INSTDIR\${MARKER}" "Install" "Product"
+  StrCmp $0 "${PRODUCT_ID}" 0 invalid
+  ReadRegStr $0 HKCU "${ARP}" "BrandId"
+  IfErrors invalid
+  StrCmp $0 "${BRAND_ID}" 0 invalid
+  ReadRegStr $0 HKCU "${ARP}" "Channel"
+  StrCmp $0 "${CHANNEL}" 0 invalid
+  ReadRegStr $0 HKCU "${ARP}" "DisplayVersion"
+  ${GetFileVersion} "$INSTDIR\Prism.exe" $1
+  StrCmp $1 "$0.0" 0 invalid
+  ${VersionCompare} "${VERSION}" "$0" $1
+  StrCmp $1 1 0 invalid
+  Return
+  invalid:
+    System::Call 'kernel32::CloseHandle(p $AppMutex)'
+    MessageBox MB_OK|MB_ICONSTOP "安装目录、品牌、通道或版本不匹配，未执行更新。请重新打开客户端检查更新。"
+    SetErrorLevel 1
+    Abort
+FunctionEnd
+
 Function DirectoryLeave
   Call CheckLocation
   ${If} $Problem != ""
@@ -188,6 +243,13 @@ FunctionEnd
 !macro Preflight prefix
   Call ${prefix}CheckLocation
   ${If} $Problem != ""
+    !if "${prefix}" == ""
+      ${If} $UpdateMode == 1
+        MessageBox MB_OK|MB_ICONSTOP "$Problem$\r$\n更新已停止，请核对安装目录后重试。"
+        SetErrorLevel 1
+        Abort
+      ${EndIf}
+    !endif
     MessageBox MB_OK|MB_ICONSTOP "$Problem" /SD IDOK
     SetErrorLevel 1
     Abort
@@ -198,12 +260,16 @@ FunctionEnd
 
 Section "Install"
   !insertmacro Preflight ""
+  ${If} $UpdateMode == 1
+    Call CheckUpdateTarget
+  ${EndIf}
   SetOutPath "$INSTDIR"
   WriteINIStr "$INSTDIR\${MARKER}" "Install" "Product" "${PRODUCT_ID}"
   WriteRegStr HKCU "${ARP}" "InstallLocation" "$INSTDIR"
   IfErrors failed
   SetOverwrite on
   File /r "${STAGE}\*"
+  IfErrors failed
   SetOutPath "$INSTDIR"
   WriteUninstaller "$INSTDIR\Uninstall.exe"
   WriteRegStr HKCU "${ARP}" "BrandId" "${BRAND_ID}"
@@ -227,8 +293,23 @@ Section "Install"
     IfErrors failed
   linksDone:
   System::Call 'kernel32::CloseHandle(p $AppMutex)'
+  ${If} $UpdateMode == 1
+    ClearErrors
+    Exec '"$INSTDIR\Prism.exe" --resume-update'
+    ${If} ${Errors}
+      MessageBox MB_OK|MB_ICONEXCLAMATION "更新已完成，但未能重启客户端。请使用原快捷方式重新打开。"
+      SetErrorLevel 1
+      Abort
+    ${EndIf}
+  ${EndIf}
   Goto done
   failed:
+    ${If} $UpdateMode == 1
+      System::Call 'kernel32::CloseHandle(p $AppMutex)'
+      MessageBox MB_OK|MB_ICONSTOP "更新未完成，账号配置和历史记录保留。请检查权限和磁盘空间，再从管理员处获取安装包并在原目录重新安装。"
+      SetErrorLevel 1
+      Abort
+    ${EndIf}
     MessageBox MB_OK|MB_ICONSTOP "安装未完成。请检查目录权限和可用磁盘空间后重试。" /SD IDOK
     SetErrorLevel 1
     Abort

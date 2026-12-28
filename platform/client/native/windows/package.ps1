@@ -2,7 +2,7 @@
 param(
     [Parameter(Mandatory)][string]$Tools,
     [Parameter(Mandatory)][string]$Output,
-    [string]$ClientVersion = '2.6.9',
+    [string]$ClientVersion = '2.6.11',
     [ValidateSet('stable', 'beta')][string]$Channel = 'stable',
     [string]$ReleasePublicKey,
     [string]$Preset,
@@ -30,6 +30,9 @@ $login = Join-Path $PSScriptRoot 'Login.cs'
 $managed = Join-Path $PSScriptRoot 'Managed.cs'
 $branding = Join-Path $PSScriptRoot 'Branding.cs'
 $encoder = Join-Path $PSScriptRoot 'IconFile.cs'
+$updates = Join-Path $PSScriptRoot 'WorkspaceUpdate.cs'
+$device = Join-Path $PSScriptRoot 'DeviceSession.cs'
+$transfer = Join-Path $PSScriptRoot 'UpdateSession.cs'
 $xaml = Join-Path $PSScriptRoot 'Login.xaml'
 $setup = Join-Path $PSScriptRoot 'setup.nsi'
 $sources = Get-PrismClientFiles
@@ -41,7 +44,7 @@ if ([IO.Path]::GetExtension($Output) -ne '.exe' -or
     throw '请在桌面端源文件夹之外指定独立的 .exe 输出文件。'
 }
 $inputs = @(
-    $csc, $nsis, $icon, $bun, $license, $launcher, $login, $managed, $xaml, $setup, $branding, $encoder
+    $csc, $nsis, $icon, $bun, $license, $launcher, $login, $managed, $xaml, $setup, $branding, $encoder, $updates, $device, $transfer
     foreach ($path in $runtime) { Join-Path $desktop $path }
     foreach ($path in $sources) { Join-Path $platform $path }
 )
@@ -189,7 +192,7 @@ static class Build {
 "@ | Set-Content -LiteralPath $metadata -Encoding utf8
 $framework = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319"
 $references = @('/r:System.Xaml.dll','/r:System.Web.Extensions.dll',"/r:$framework\WPF\WindowsBase.dll", "/r:$framework\WPF\PresentationCore.dll", "/r:$framework\WPF\PresentationFramework.dll")
-& $csc /nologo /target:winexe /platform:x64 /optimize+ /codepage:65001 /r:System.Drawing.dll /r:Microsoft.CSharp.dll @references "/resource:$xaml,Login.xaml" "/win32icon:$icon" "/out:$stage\Prism.exe" $launcher $login $managed $branding $encoder $metadata
+& $csc /nologo /target:winexe /platform:x64 /optimize+ /codepage:65001 /r:System.Drawing.dll /r:Microsoft.CSharp.dll /r:System.Windows.Forms.dll /r:System.Security.dll @references "/resource:$xaml,Login.xaml" "/win32icon:$icon" "/out:$stage\Prism.exe" $launcher $login $managed $branding $encoder $updates $device $transfer $metadata
 if ($LASTEXITCODE -ne 0) { throw "启动器编译失败，退出码 $LASTEXITCODE" }
 Write-Host 'PRISM_STAGE=stage'
 foreach ($path in $runtime) {

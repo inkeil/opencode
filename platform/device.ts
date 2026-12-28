@@ -4,19 +4,31 @@ import { workspaceModels } from "./catalog"
 export function deviceAction(req: Request, action: string, data: Record<string, unknown>) {
   const token = req.headers.get("authorization")?.match(/^Bearer ([a-f0-9]{64})$/)?.[1]
   if (!token) fail(401, "请先登录客户端")
-  // The prefix is outside the digest, so this session can never match a console cookie.
-  const sid = "client:" + hash(token)
+  const digest = hash(token)
   return transaction(async () => {
-    const account = (
-      await rows<{ email: string; expires: number }>(
-        "select email,expires from sessions join users using(email) where status='正常' and hash=? and expires>?",
-        sid,
-        Date.now(),
-      )
-    )[0]
-    if (!account) fail(401, "登录已失效，请重新登录")
+    const now = Date.now()
+    // A rotating access token resolves to a stable device session. Legacy tokens
+    // use a separate prefix and can never resolve to a console cookie.
+    const [session] = await rows<{ sid: string; email: string; expires: number; remembered: number | null }>(
+      `select s.hash sid,s.email,coalesce(d.access_expires,s.expires) expires,d.remembered
+       from sessions s join users u on u.email=s.email left join device_sessions d on d.session=s.hash
+       where u.status='正常' and s.expires>? and s.hash=coalesce(
+         (select session from device_sessions where access_hash=? and access_expires>?),?)`,
+      now,
+      digest,
+      now,
+      "client:" + digest,
+    )
+    if (!session) fail(401, "登录已失效，请重新登录")
+    const { sid, email, expires } = session
+    const account = { email, expires }
     const json = (body: unknown) => Response.json(body, { headers: { "Cache-Control": "no-store" } })
-    if (action === "退出") {
+    if (action === "休眠" && session.remembered) {
+      await run("delete from client_passes where session=?", sid)
+      await run("update device_sessions set access_hash=null,access_expires=0 where session=?", sid)
+      return json({})
+    }
+    if (action === "退出" || action === "休眠") {
       await run("delete from sessions where hash=?", sid)
       await log(0, account.email, action, "OpenCode 客户端")
       return json({})

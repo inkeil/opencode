@@ -24,14 +24,14 @@ prism.ico
 
 ```powershell
 $tools = Join-Path (Split-Path -Parent (Get-Location).Path) '.prism-win-267'
-$out = Join-Path (Split-Path -Parent (Get-Location).Path) 'OpenCode-Prism-2.6.9-windows-x64-setup.exe'
-pwsh -NoProfile -File .\platform\client\native\windows\package.ps1 -Tools $tools -Output $out -ClientVersion 2.6.9 -Channel stable -ReleasePublicKey .\release-public.pem
+$out = Join-Path (Split-Path -Parent (Get-Location).Path) 'OpenCode-Prism-2.6.11-windows-x64-setup.exe'
+pwsh -NoProfile -File .\platform\client\native\windows\package.ps1 -Tools $tools -Output $out -ClientVersion 2.6.11 -Channel stable -ReleasePublicKey .\release-public.pem
 if ($LASTEXITCODE -ne 0) { throw "打包失败，退出码 $LASTEXITCODE" }
 ```
 
 把示例路径换成管理员分发的发布公钥（PEM SPKI，RSA 2048 至 4096 位）。没有公钥时可省略 `-ReleasePublicKey` 做本机试用。这样的安装包能显示版本提示，无法下载安装更新，需要手动换成带公钥的包才能接收后续升级。
 
-`-ClientVersion` 默认 `2.6.9`，与上游桌面和 CLI 版本独立。版本格式为三段十进制数，每段 0 至 65534，同一通道发布新包必须递增。`-Channel` 取 `stable`（默认）或 `beta`。脚本读取 `desktop\opencode-cli.version`，核对 `opencode-cli.exe --version`、仓库根 `package.json` 的版本和 Bun 版本，再编译 `Prism.cs`、`Login.cs`、`Managed.cs`、`Branding.cs`、`IconFile.cs` 和自动生成的 `Build.cs`，将 WPF 页面 `Login.xaml` 作为资源嵌入 `Prism.exe`。CLI 的版本检查也会写日志，脚本为它单独设置 XDG 目录。直接运行 `package.ps1` 默认会打印并保留 `STAGE=<Tools>\build-<GUID>\stage`，可直接运行该目录的 `Prism.exe` 验证。`files.nsh` 与 `stage` 同级，按构建时的实际清单逐一卸载文件、移除空目录。成功后核对终端的 `OUTPUT` 和 `SHA256`。
+`-ClientVersion` 默认 `2.6.11`，与上游桌面和 CLI 版本独立。版本格式为三段十进制数，每段 0 至 65534，同一通道发布新包必须递增。`-Channel` 取 `stable`（默认）或 `beta`。脚本读取 `desktop\opencode-cli.version`，核对 `opencode-cli.exe --version`、仓库根 `package.json` 的版本和 Bun 版本，再编译 `Prism.cs`、`Login.cs`、`Managed.cs`、`WorkspaceUpdate.cs`、`UpdateSession.cs`、`DeviceSession.cs`、`Branding.cs`、`IconFile.cs` 和自动生成的 `Build.cs`，将 WPF 页面 `Login.xaml` 作为资源嵌入 `Prism.exe`。CLI 的版本检查也会写日志，脚本为它单独设置 XDG 目录。直接运行 `package.ps1` 默认会打印并保留 `STAGE=<Tools>\build-<GUID>\stage`，可直接运行该目录的 `Prism.exe` 验证。`files.nsh` 与 `stage` 同级，按构建时的实际清单逐一卸载文件、移除空目录。成功后核对终端的 `OUTPUT` 和 `SHA256`。
 
 `desktop` 请使用官方解压目录。`preset.ps1` 的 `Get-PrismDesktopFiles` 与 `Get-PrismClientFiles` 分别列出上游运行时和平台源码，包含 `client\oauth.ts`、账号与模型接入、原生启动器和插件。新版安装包不再带本机演示服务。请检查 `stage` 中没有服务端源码、个人账号文件、平台数据库、私钥或构建机上的配置。打包脚本不执行 Windows Authenticode 签名。每次重打包都要重新核对成品哈希。
 
@@ -64,7 +64,14 @@ $win = '.\platform\client\native\windows'
 
 - 首次启动先显示预置品牌，后续优先显示该服务地址的有效缓存，再由服务端刷新。允许用户修改地址时优先沿用已保存的地址。服务端不可用时保留登录入口。图标限同源静态 PNG，最大 128 KiB，宽高均不超过 1024 像素。安装器优先使用独立软件图标，再尝试登录 Logo，最后使用工具目录的 `prism.ico`。
 - 使用[离线发布工具](../../../release.ts)签署最终安装包的版本、通道、长度和 SHA-256。如有 Windows Authenticode 签名流程，先完成 Authenticode 签名再生成发布清单。只把公钥交给打包脚本和服务端，私钥留在受控签名机。轮换公钥时，可在过渡版本里嵌入新公钥，用旧私钥签署该版本并完成分发，再在服务端切换到新公钥。
-- 登录页只提示本通道的更高版本。关闭更新检查后，手动点击会显示管理员已关闭。用户点击「下载并安装」并确认后，客户端从同一平台下载，允许取消，最多接收 1 GiB。依次验证清单签名、文件长度、SHA-256 和安装器的品牌标识、版本及通道。通过后退出启动器，打开安装向导。无需在工作中的对话里强制重启。
+- 登录页保留「下载并安装」，手动确认后开始下载，可取消。管理员关闭更新检查时，手动检查会显示提示。2.6.9 首次升级到 2.6.10 仍走旧版安装向导，安装后需要重新登录。
+- 从 2.6.10 起，已登记安装且带发布公钥的品牌包连接预置站点后，会在进入工作区时检查更新，此后每 5 分钟检查一次。2.6.11 起，左击通知区域图标唤回工作区，右击可查看版本、打开工作区、管理登录设备、检查更新或退出客户端。通用包可在登录页检查。
+- 客户端只接收同一通道的更高版本，先验证清单签名，再从同源地址下载最多 1 GiB 的安装包，核对长度、SHA-256、品牌标识、版本和通道。工作区在后台完成下载与验证后提示「重启更新」。选「稍后」可继续工作，之后从通知区域重新打开提示。
+- 保存工作后点「重启更新」，客户端会再次查询发布状态。若已撤回或暂停分发，则停止安装。若版本或哈希变化，则需重新下载验证和确认。确认仍匹配后，客户端请求工作区正常退出。若工作区未能及时退出，请处理未保存内容后重试。
+- 从 2.6.10 的登录页或工作区发起更新时，已登记安装的客户端使用 `/S /PRISMUPDATE`。安装器核对原目录、安装标记、品牌、通道和版本，最多等待 30 秒让启动器及工作区服务释放文件。安装成功后运行原目录的 `Prism.exe --resume-update`。未登记安装的副本（如直接运行 `stage` 中的程序）仅支持登录页更新，下载后走安装向导。
+- 重启更新时，`UpdateSession.cs` 使用当前 Windows 用户的 DPAPI 保护一次性的会话交接数据，绑定服务源、品牌、通道和目标版本，交接有效期为 10 分钟。新客户端须经服务端验证才能恢复登录，2.6.10 的旧会话仍按原期限到期。已记住设备的客户端使用设备凭据恢复。未记住时正常退出仍会注销，账号配置和历史保留。
+- 新版服务端签发 2 小时的访问令牌。勾选「记住此设备」后，`DeviceSession.cs` 用当前用户的 DPAPI 加密已轮换的刷新凭据和工作区选择，绑定服务地址、品牌与通道。连续 7 天未续期或授权满 30 天需重新登录。退出登录时会清除本机凭据并请求服务端撤销授权。
+- 2.6.11 工作区任务栏与托盘优先使用后台的独立图标，缺少时回退到登录 Logo 或应用图标。用户已有的固定项可能保留 Windows 缓存图标。上游的「关闭到托盘」若另行启用，可能额外显示原生托盘图标。
 - 通用包保留 `prism-windows-x64-v1/<通道>`。品牌包在安装器 `Comments` 中记录 `prism-windows-x64-v2/<通道>/<品牌标识>`，签名也包含品牌标识。首次从通用包切换到品牌包请手动安装。以后更改同一品牌的名称或图标时保持其标识稳定，更新安装程序时按标识匹配，避免跨品牌覆盖。
 - 安装后，同一品牌的在线配置可修改桌面和开始菜单的受管快捷方式、窗口图标及已安装应用的展示信息。安装程序与 EXE 内嵌图标在下次打包后变化。安装目录、卸载登记键和本地会话目录始终使用稳定标识。升级前请保留上一版安装包和工作区备份。
 
@@ -138,9 +145,10 @@ Copy-Item -LiteralPath '.\packages\desktop\apps\desktop\assets\icon-dev\icon.ico
 ## 安装与验收
 
 - 双击安装包，默认安装在 `%LOCALAPPDATA%\Programs\OpenCode Prism`。用户可选空目录，升级时使用原目录。退出正在运行的客户端及后台任务后再升级。
-- 静默安装用下方命令。`/D=` 必须是最后一个参数，使用绝对路径，即使路径有空格也不要再给目录加内层引号。静默模式不启动客户端。
+- 静默安装用下方命令。`/D=` 必须是最后一个参数，使用绝对路径，即使路径有空格也不要再给目录加内层引号。常规 `/S` 安装完成后不启动客户端。`/S /PRISMUPDATE` 由客户端更新流程调用，不能用 `/D=` 改到其他目录。
 - 从桌面或开始菜单打开 OpenCode Prism，检查首屏的服务地址、「在浏览器中登录」和客户端版本。在服务地址中填写与 `PLATFORM_ORIGIN` 一致的地址。确认「重新打开浏览器」「复制授权链接」和「取消登录」可用，取消或拒绝后能从客户端重试。
-- 验证品牌名、配色、公告和图标，切换地址后检查不串用旧品牌。分别验证关闭检查、无可用版本、新版本提示、取消下载和拒绝错误签名。用两份同一通道、同一公钥且第二份版本更高的包走一次更新，完成向导后确认版本号和原账号历史。
+- 验证品牌名、配色、公告和图标，切换地址后检查不串用旧品牌。分别验证关闭检查、无可用版本、取消登录页下载和拒绝错误签名。从 2.6.9 通过登录页升级到 2.6.10，完成向导后重新登录并检查历史。
+- 在隔离通道安装带发布公钥的 2.6.10 品牌包，再发布同品牌、同通道、同签名密钥的更高版本。进入工作区验证后台下载、选择「稍后」、从通知区域再次打开、确认重启及重开后的版本、登录状态、偏好和历史。另测下载后撤回发布，确认不会退出工作区或安装已撤回的版本。
 - 在本机浏览器核对平台和账号，点击「允许授权」。返回启动器检查工作区、模型和用量。升级安装时，用相同的平台地址、平台邮箱和工作区核对原有对话。旧版 HTTP 控制台首次使用需重新登录。
 - 有授权模型、有效套餐及余额时，点击「进入 OpenCode」，输入 `/prism` 检查用量与退出登录。确认退出后返回启动器。验证问答会调用配置的模型并可能产生费用。
 - 按[项目与工作模式](../../README.md#项目与工作模式)验证两个项目下的历史对话、底部项目切换和模式切换。点模板检查只填草稿，切换模式应保留文字。确认设置中的精简布局、图标颜色和任务模板开关生效，重启后保持选择。

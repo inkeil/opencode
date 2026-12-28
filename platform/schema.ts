@@ -11,6 +11,17 @@ create table if not exists login_identities(
  primary key(provider,subject), unique(provider,email)
 );
 create table if not exists sessions(hash text primary key,email text references users,expires integer);
+create table if not exists device_sessions(
+ session text primary key references sessions(hash) on delete cascade,
+ device_name text, remembered integer not null, created integer not null, refreshed integer not null,
+ access_hash text unique, access_expires integer not null
+);
+create table if not exists device_refreshes(
+ hash text primary key, session text not null references device_sessions(session) on delete cascade,
+ used integer not null default 0
+);
+create index if not exists device_refresh_session on device_refreshes(session);
+create unique index if not exists device_refresh_current on device_refreshes(session) where used=0;
 create table if not exists cas_sessions(
  hash text primary key references sessions(hash) on delete cascade,
  provider text not null references login_providers(id) on delete cascade
@@ -68,6 +79,8 @@ export const tables = [
   "members",
   "removed_budgets",
   "sessions",
+  "device_sessions",
+  "device_refreshes",
   "cas_sessions",
   "client_settings",
   "client_releases",

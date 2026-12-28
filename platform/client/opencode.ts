@@ -3,7 +3,7 @@ import { mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { pathToFileURL } from "node:url"
 import type { Profile } from "../profile"
-import { type Account, ClientError, origin, request, requireModel, type Summary } from "./account"
+import { type Account, ClientError, ensureAccess, origin, request, requireModel, type Summary } from "./account"
 
 function variants(profile: Profile) {
   if (!profile.reasoning) return []
@@ -111,6 +111,12 @@ export async function connect(account: Account, data: Summary, desktop?: { home:
         req.method !== "POST"
       )
         return new Response(null, { status: 403 })
+      // A machine may have slept through the renewal window. Never replay a chat request.
+      try {
+        await ensureAccess(account)
+      } catch (err) {
+        return new Response(null, { status: err instanceof ClientError && err.status === 401 ? 401 : 503 })
+      }
       const headers = new Headers({ authorization: "Bearer " + pass, "Content-Type": "application/json" })
       const nonce = req.headers.get("idempotency-key")
       if (nonce) headers.set("idempotency-key", nonce)

@@ -12,7 +12,7 @@ using System.Windows.Markup;
 using System.Windows.Media;
 using System.Windows.Threading;
 
-// The browser signs in to Prism. Session credentials stay in the local host process.
+// The browser handles authentication. Only the Windows host persists remembered devices.
 public sealed class LoginPage {
     public sealed class Authorization {
         public string url { get; set; }
@@ -70,7 +70,7 @@ public sealed class LoginPage {
     Branding theme;
     public Uri Server { get { return Service(address.Text.Trim()); } }
     internal Managed.Installer Update { get; private set; }
-    bool busy, entering, cancelRequested, closeRequested;
+    bool busy, entering, cancelRequested, closeRequested, supportsDeviceLogin;
 
     T Part<T>(string name) where T : FrameworkElement {
         return (T)window.FindName(name);
@@ -92,6 +92,10 @@ public sealed class LoginPage {
             if (checking != null) checking.Cancel();
             checkedServer = null;
             automatic = null;
+            Part<CheckBox>("RememberDevice").IsChecked = false;
+            supportsDeviceLogin = false;
+            Part<CheckBox>("RememberDevice").IsEnabled = true;
+            Part<CheckBox>("RememberDevice").Content = "记住此设备 30 天（仅限个人电脑）";
             Part<Button>("CheckUpdate").IsEnabled = true;
             ApplyBrand(null);
             UpdateStatus("");
@@ -136,7 +140,9 @@ public sealed class LoginPage {
             address.Text = server;
             automatic = Server;
             if (checkedServer != Service(server)) Check(false);
-            await Send(new { action = "login", origin = server }, "正在准备浏览器登录…");
+            var remember = Part<CheckBox>("RememberDevice");
+            await Send(new { action = "login", origin = server, remember = remember.IsEnabled && remember.IsChecked == true,
+                supportsDeviceLogin = supportsDeviceLogin ? (bool?)true : null }, "正在准备浏览器登录…");
         };
         Part<Button>("Reopen").Click += delegate { OpenBrowser(); };
         Part<Button>("CopyLink").Click += delegate {
@@ -177,6 +183,14 @@ public sealed class LoginPage {
                 display = theme == null ? null : new { theme.brand, theme.config } },
                 "正在连接 OpenCode…");
         };
+    }
+
+    public void Restore(Response reply) {
+        busy = true;
+        try {
+            Render(reply.data);
+            if (!String.IsNullOrEmpty(reply.error)) Feedback(reply.error, true);
+        } finally { busy = false; }
     }
 
     public bool Show() {
@@ -263,6 +277,11 @@ public sealed class LoginPage {
             var appearance = await Task.Run(() => Branding.Refresh(origin, data, cancel.Token));
             if (cancel.IsCancellationRequested) return;
             ApplyBrand(appearance);
+            var remember = Part<CheckBox>("RememberDevice");
+            supportsDeviceLogin = data.supportsDeviceLogin;
+            remember.IsEnabled = supportsDeviceLogin;
+            if (!remember.IsEnabled) remember.IsChecked = false;
+            remember.Content = remember.IsEnabled ? "记住此设备 30 天（仅限个人电脑）" : "当前服务暂不支持记住设备";
             var item = data.update;
             if (!data.config.checkUpdates) UpdateStatus(manual ? "管理员已关闭更新检查。" : "");
             else if (!Managed.Newer(item)) UpdateStatus(manual ? "当前通道没有新版本。" : "");
@@ -296,7 +315,9 @@ public sealed class LoginPage {
         if (busy || authorization != null || downloading != null || item == null || origin == null || origin != checkedServer)
             return;
         string prompt = "从 " + origin.Authority + " 下载 " + window.Title + " v" + item.version +
-            "（约 " + Math.Ceiling(item.size / 1048576.0) + " MB）？\n\n校验通过后将退出客户端并启动安装向导。安装后需重新授权。";
+            "（约 " + Math.Ceiling(item.size / 1048576.0) + " MB）？\n\n" +
+            (Managed.Installer.Registered ? "校验通过后将自动安装并重启，保留账号配置和历史记录。登录已过期时需重新授权。" :
+            "校验通过后将退出客户端并启动安装向导。");
         if (MessageBox.Show(window, prompt, "确认更新", MessageBoxButton.OKCancel,
             MessageBoxImage.Question, MessageBoxResult.Cancel) != MessageBoxResult.OK) return;
         var cancel = downloading = new CancellationTokenSource();
@@ -385,7 +406,8 @@ public sealed class LoginPage {
 
     async Task<Response> Exchange(object command) {
         await pipe.WriteLineAsync(json.Serialize(command));
-        var line = await reader.ReadLineAsync();
+        string line;
+        do { line = await reader.ReadLineAsync(); } while (line != null && DeviceSession.Handle(line, Server));
         if (line == null || !line.StartsWith("RESULT ")) throw new IOException();
         return json.Deserialize<Response>(line.Substring(7));
     }
@@ -431,6 +453,7 @@ public sealed class LoginPage {
             }
             Feedback("");
             Render(reply.data);
+            if (DeviceSession.Failed) Feedback("无法保存设备登录状态。下次启动时可能需要重新授权。", true);
             if (authorized) {
                 if (window.WindowState == WindowState.Minimized) window.WindowState = WindowState.Normal;
                 window.Activate();

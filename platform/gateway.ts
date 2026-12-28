@@ -5,13 +5,18 @@ import { resolve } from "./profile"
 async function authorize(req: Request) {
   const pass = req.headers.get("authorization")?.match(/^Bearer (pc_[a-f0-9]{64})$/i)?.[1]
   if (pass) {
+    const now = Date.now()
     const [device] = await rows<{ id: number; space: number; email: string; expires: number }>(
       `select p.id,p.space,p.email,s.expires from client_passes p
       join sessions u on u.hash=p.session and u.email=p.email
+      left join device_sessions d on d.session=u.hash
       join members m on m.space=p.space and m.email=p.email
-      join spaces s on s.id=p.space join users a on a.email=p.email where a.status='正常' and s.status='正常' and p.hash=? and u.expires>?`,
+      join spaces s on s.id=p.space join users a on a.email=p.email
+      where a.status='正常' and s.status='正常' and p.hash=? and u.expires>?
+      and (u.hash like 'client:%' or d.access_expires>?)`,
       hash(pass),
-      Date.now(),
+      now,
+      now,
     )
     if (!device) fail(401, "客户端已退出或会话过期")
     if (device.expires <= Date.now()) fail(403, "订阅未开通或已过期")

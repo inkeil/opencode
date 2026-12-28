@@ -24,7 +24,7 @@ function Add-PrismKitFile([string]$Root, [string]$Relative, [string]$Name) {
 foreach ($item in 'Build.ps1','Build.cmd','README.md') {
     Add-PrismKitFile "$PSScriptRoot\kit" $item $item
 }
-foreach ($item in 'Branding.cs','IconFile.cs','Managed.cs','Login.cs','Prism.cs','Login.xaml',
+foreach ($item in 'Branding.cs','IconFile.cs','Managed.cs','Login.cs','Prism.cs','Login.xaml','WorkspaceUpdate.cs','UpdateSession.cs','DeviceSession.cs',
     'package.ps1','publish.ps1','preset.ps1','setup.nsi','worker.ps1','worker.ts','Initialize-Worker.ps1') {
     Add-PrismKitFile $PSScriptRoot $item "platform/client/native/windows/$item"
 }

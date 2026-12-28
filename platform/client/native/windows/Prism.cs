@@ -26,14 +26,17 @@ static class Prism {
                     MessageBox.Show("客户端正在运行，请切换到已打开的窗口。", DisplayName);
                     return 0;
                 }
-                Run(ref update);
+                bool resume = args.Length == 1 && args[0] == "--resume-update";
+                if (!resume) UpdateSession.Clear();
+                Run(ref update, resume);
             }
             // The update wizard checks the same mutex and requires the host to be stopped.
             if (update != null) update.Start();
             return 0;
         } catch (Exception error) {
+            if (update != null) UpdateSession.Clear();
             var prefix = update == null ? "客户端启动或运行失败。请确认安装完整，并关闭其他客户端窗口后重试。" :
-                "未能启动安装向导。请重新打开客户端检查更新。";
+                "未能启动更新。请重新打开客户端检查更新。";
             MessageBox.Show(prefix + "\n" + error.Message, DisplayName, MessageBoxButton.OK, MessageBoxImage.Error);
             return 1;
         } finally {
@@ -41,7 +44,22 @@ static class Prism {
         }
     }
 
-    static void Run(ref Managed.Installer update) {
+    static void Finish(StreamReader reader, StreamWriter pipe, Managed.Installer update, Uri server) {
+        if (update == null || !Managed.Installer.Registered) {
+            pipe.WriteLine("{\"action\":\"quit\"}");
+            return;
+        }
+        pipe.WriteLine("{\"action\":\"updateExit\"}");
+        const string prefix = "UPDATE_SESSION ";
+        string line;
+        do { line = reader.ReadLine(); } while (line != null && DeviceSession.Handle(line, server));
+        if (line == null || line == prefix + "null") return;
+        bool saved = line.StartsWith(prefix, StringComparison.Ordinal) &&
+            UpdateSession.Save(line.Substring(prefix.Length), server, update.Version);
+        pipe.WriteLine(saved ? "{\"action\":\"handoffSaved\"}" : "{\"action\":\"quit\"}");
+    }
+
+    static void Run(ref Managed.Installer update, bool resume) {
         var root = AppDomain.CurrentDomain.BaseDirectory;
         var home = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), Name, "User Data");
         var work = Path.Combine(home, "Workspace");
@@ -73,6 +91,8 @@ static class Prism {
         env["PRISM_CLI"] = Path.Combine(root, @"desktop\opencode-cli.exe");
         env["PRISM_DESKTOP"] = native;
         env["PRISM_HOME"] = home;
+        env["PRISM_UPDATE_BRIDGE"] = "1";
+        env["PRISM_DEVICE_BRIDGE"] = "1";
         if (Branding.Preset != null) {
             env["PRISM_DEFAULT_ORIGIN"] = Branding.Preset.origin;
             env["PRISM_BRAND_ID"] = Build.BrandId;
@@ -87,9 +107,12 @@ static class Prism {
             var json = new JavaScriptSerializer();
             var pipe = new StreamWriter(host.StandardInput.BaseStream, new UTF8Encoding(false)) { AutoFlush = true };
             WorkspaceBrand workspace = null;
+            WorkspaceUpdate monitor = null;
             Uri server = null;
+            bool initial = true;
             string line;
             while ((line = host.StandardOutput.ReadLine()) != null) {
+                if (DeviceSession.Handle(line, server)) continue;
                 if (line.StartsWith("DISPLAY ")) {
                     try {
                         if (workspace != null) workspace.Refresh(json.Deserialize<Managed.Bootstrap>(line.Substring(8)));
@@ -98,21 +121,50 @@ static class Prism {
                 }
                 int pid;
                 if (line.StartsWith("WINDOW ") && Int32.TryParse(line.Substring(7), out pid)) {
+                    if (monitor != null) monitor.Dispose();
+                    monitor = null;
+                    try {
+                        if (server != null && Managed.Installer.Registered) monitor = new WorkspaceUpdate(pid, native, server);
+                    } catch (Exception) { }
                     if (workspace != null) workspace.Dispose();
                     workspace = null;
                     try {
-                        if (server != null) workspace = new WorkspaceBrand(pid, native, server);
+                        if (server != null) workspace = new WorkspaceBrand(pid, native, server, monitor);
                     } catch (Exception) { }
                     continue;
                 }
+                if (line == "WORKSPACE_EXIT") {
+                    if (monitor != null) update = monitor.Take();
+                    Finish(host.StandardOutput, pipe, update, server);
+                    break;
+                }
                 if (line.StartsWith("LOGIN ")) {
+                    if (monitor != null) monitor.Dispose();
+                    monitor = null;
                     if (workspace != null) workspace.Dispose();
                     workspace = null;
                     var greeting = json.Deserialize<LoginPage.Response>(line.Substring(6));
+                    LoginPage.Response restored = null;
+                    if (initial) {
+                        initial = false;
+                        var request = resume ? UpdateSession.Consume(greeting.origin) : null;
+                        if (request == null) request = DeviceSession.Resume(greeting.origin);
+                        if (request != null) {
+                            server = LoginPage.Service(greeting.origin);
+                            pipe.WriteLine(request);
+                            string result;
+                            do { result = host.StandardOutput.ReadLine(); }
+                            while (result != null && DeviceSession.Handle(result, server));
+                            if (result == null || !result.StartsWith("RESULT ")) throw new InvalidDataException();
+                            restored = json.Deserialize<LoginPage.Response>(result.Substring(7));
+                            if (restored.running) continue;
+                        }
+                    }
                     var page = new LoginPage(host.StandardOutput, pipe, greeting.origin);
+                    if (restored != null) page.Restore(restored);
                     if (!page.Show()) {
                         update = page.Update;
-                        if (!host.HasExited) pipe.WriteLine("{\"action\":\"quit\"}");
+                        if (!host.HasExited) Finish(host.StandardOutput, pipe, update, page.Server);
                         break;
                     }
                     server = page.Server;
@@ -128,6 +180,7 @@ static class Prism {
                 catch (InvalidOperationException) { }
                 catch (System.ComponentModel.Win32Exception) { }
             }
+            if (monitor != null) monitor.Dispose();
             if (workspace != null) workspace.Dispose();
             host.WaitForExit();
             if (host.ExitCode != 0) throw new ApplicationException("退出码 " + host.ExitCode);

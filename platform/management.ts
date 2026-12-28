@@ -398,7 +398,7 @@ export async function clientRoute(req: Request) {
       validVersion(version)
         ? await latest(channel, version, q.get("brand"))
         : null
-    return Response.json({ brand, config, update }, { headers })
+    return Response.json({ brand, config, update, supportsDeviceLogin: true }, { headers })
   }
   const content = pathname === brand.logoUrl ? logo : pathname === brand.iconUrl ? icon : ""
   if (content)

@@ -179,6 +179,8 @@ const refs = [
   "System",
   "System.Core",
   "System.Drawing",
+  "System.Windows.Forms",
+  "System.Security",
   "System.Xml",
   "System.Xaml",
   "System.Web.Extensions",
@@ -198,7 +200,16 @@ await execute([
   "-resource:" + join(src, "Login.xaml") + ",Login.xaml",
   "-win32icon:" + icon,
   "-out:" + join(stage, "Prism.exe"),
-  ...["Prism.cs", "Login.cs", "Managed.cs", "Branding.cs", "IconFile.cs"].map((f) => join(src, f)),
+  ...[
+    "Prism.cs",
+    "Login.cs",
+    "Managed.cs",
+    "Branding.cs",
+    "IconFile.cs",
+    "WorkspaceUpdate.cs",
+    "UpdateSession.cs",
+    "DeviceSession.cs",
+  ].map((f) => join(src, f)),
   "Build.cs",
 ])
 console.log("PRISM_STAGE=stage")

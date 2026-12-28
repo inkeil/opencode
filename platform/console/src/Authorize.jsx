@@ -158,6 +158,14 @@ export default function Authorize({ result }) {
       <ul className="mt-2 mb-5 list-disc space-y-1.5 pl-5 leading-relaxed text-slate-600 marker:text-accent">
         <li>访问你已加入的工作区，查看可用模型。</li>
         <li>调用模型，可能消耗工作区额度。</li>
+        {typeof info.rememberDevice === "boolean" && (
+          <li className="wrap-anywhere">
+            {info.deviceName ? "设备「" + info.deviceName + "」" : "此设备"}
+            {info.rememberDevice
+              ? "将保持登录，最长 30 天。连续 7 天未使用需重新授权。可在个人设置中退出此设备。"
+              : "仅在本次使用期间保持登录，正常退出客户端后需重新授权。"}
+          </li>
+        )}
       </ul>
       <Notice tone="amber">仅当你刚刚在本机的 {brand.name} 桌面端发起登录时才允许授权。若非本人操作，请拒绝。</Notice>
       <div className="mt-6 grid grid-cols-2 gap-3">

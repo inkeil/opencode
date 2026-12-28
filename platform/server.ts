@@ -6,7 +6,7 @@ import { directory, directoryAction } from "./directory"
 import { billingAction, billingView } from "./billing"
 import { gateway } from "./gateway"
 import { deviceAction } from "./device"
-import { account as actorFor, desktopRequest, desktopAction, exchange, newSession } from "./oauth"
+import { account as actorFor, desktopRequest, desktopAction, exchange, newSession, revokeSession, sessions } from "./oauth"
 import { identityAction, begin, callbackResponse, logoutUrl } from "./identity"
 import { clientAction, clientRoute, settings, watchReleases } from "./management"
 import { buildAction, downloadBuild, workerRoute } from "./builds"
@@ -226,12 +226,7 @@ async function consoleApi(req: Request, ip: string, client = false) {
           space,
           user.root,
         ),
-        sessions: await rows(
-          `select case when hash=? then 1 else 0 end "currentSession",case when hash like 'client:%' then '桌面客户端' else '控制台' end kind,expires from sessions where email=? and expires>? order by expires desc`,
-          sid,
-          email,
-          Date.now(),
-        ),
+        sessions: await sessions(email, sid),
         ...(await billingView(data, user, space, manager)),
         ...(user.root
           ? {
@@ -265,6 +260,10 @@ async function consoleApi(req: Request, ip: string, client = false) {
       const id = Number((await run("insert into spaces(name) values(?)", name)).lastInsertRowid)
       await run("insert into members(space,email,role) values(?,?,'管理员')", id, email)
       return done(name, { space: id }, id)
+    }
+    if (action === "撤销会话") {
+      await revokeSession(email, sid, field("id", 64))
+      return done("1 个会话", {}, 0)
     }
     if (action === "退出其他会话") {
       const count = (await run("delete from sessions where email=? and hash<>?", email, sid)).changes
@@ -423,6 +422,7 @@ export const server = Bun.serve({
       return consoleApi(req, server.requestIP(req)?.address || "local", true)
     if (path === "/api/experimental/console/action") return consoleApi(req, server.requestIP(req)?.address || "local")
     if (path === "/oauth/token") return exchange(req)
+    if (path === "/oauth/revoke") return exchange(req, true)
     if (path.startsWith("/oauth/providers/")) return callbackResponse(req, origin.origin, sessionCookie)
     if (path === "/oauth/authorize") {
       if (req.method !== "GET") fail(405, "请通过浏览器打开授权页面")

@@ -222,6 +222,19 @@ export function Settings() {
     )
       await act("退出其他会话", {}, "已退出其他会话")
   }
+  async function revoke(x) {
+    const name = x.deviceName || x.kind
+    const label = x.created ? date(x.created) + " 登录" : date(x.expires) + " 到期"
+    if (
+      await confirm({
+        title: "退出这台设备？",
+        body: `将结束「${name}」的本次登录（${label}）。该设备需要重新授权才能继续使用。其他设备和历史记录不受影响。`,
+        confirm: "确认退出",
+        danger: true,
+      })
+    )
+      await act("撤销会话", { id: x.id }, "已退出所选设备")
+  }
   return (
     <div className="space-y-5">
       <Panel
@@ -254,23 +267,43 @@ export function Settings() {
       </Panel>
       <LoginMethods />
       <Panel
-        title="登录会话"
+        title="登录设备"
+        description="按登录会话列出。同一台电脑的浏览器与桌面端可分别退出。"
         actions={
           s.sessions.length > 1 && (
-            <Button variant="secondary" onClick={closeOthers}>
+            <Button variant="secondary" onClick={closeOthers} disabled={busy}>
               退出其他会话
             </Button>
           )
         }
       >
         {s.sessions.map((x, i) => (
-          <div key={i} className="flex items-center gap-3 border-t border-slate-100 px-5 py-4">
-            {x.kind === "控制台" ? <Globe2 size={18} /> : <Monitor size={18} />}
-            <div className="flex-1">
-              <div>{x.kind === "控制台" ? "控制台" : "桌面客户端"}</div>
-              <div className="mt-1 text-xs text-slate-500">{date(x.expires)} 到期</div>
+          <div key={x.id || i} className="flex flex-wrap items-center gap-3 border-t border-slate-100 px-5 py-4">
+            <div className="rounded-xl bg-slate-100 p-2.5 text-slate-600">
+              {x.kind === "控制台" ? <Globe2 size={18} /> : <Monitor size={18} />}
             </div>
-            <Badge tone={x.currentSession ? "green" : "gray"}>{x.currentSession ? "当前会话" : "有效"}</Badge>
+            <div className="min-w-0 flex-1 basis-48">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="font-medium wrap-anywhere">{x.deviceName || x.kind}</span>
+                {x.deviceName && <span className="text-xs text-slate-500">{x.kind}</span>}
+                {!!x.currentSession && <Badge tone="green">当前会话</Badge>}
+                {x.remembered && <Badge tone="blue">已记住</Badge>}
+              </div>
+              <div className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-xs leading-relaxed text-slate-500">
+                {x.created && <span>登录于 {date(x.created)}</span>}
+                {x.refreshed > x.created && <span>最近续期 {date(x.refreshed)}</span>}
+                <span>
+                  {x.absoluteExpires ? "未续期将于 " : ""}
+                  {date(x.expires)} 到期
+                </span>
+                {x.absoluteExpires > x.expires && <span>最长至 {date(x.absoluteExpires)}</span>}
+              </div>
+            </div>
+            {!x.currentSession && x.id && (
+              <Button variant="secondary" size="sm" disabled={busy} onClick={() => revoke(x)}>
+                退出设备
+              </Button>
+            )}
           </div>
         ))}
       </Panel>

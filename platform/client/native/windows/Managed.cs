@@ -47,6 +47,7 @@ static class Managed {
         public string signature { get; set; }
     }
     public sealed class Bootstrap {
+        public bool supportsDeviceLogin { get; set; }
         public Brand brand { get; set; }
         public Configuration config { get; set; }
         public Release update { get; set; }
@@ -165,6 +166,16 @@ static class Managed {
     }
 
     public sealed class Installer : IDisposable {
+        public static bool Registered {
+            get {
+                var directory = Microsoft.Win32.Registry.GetValue(
+                    @"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Uninstall\OpenCodePrism",
+                    "InstallLocation", null) as string;
+                return !String.IsNullOrEmpty(directory) && String.Equals(Path.Combine(directory, "Prism.exe"),
+                    typeof(Managed).Assembly.Location, StringComparison.OrdinalIgnoreCase);
+            }
+        }
+        public string Version { get; private set; }
         readonly string directory = Path.Combine(Path.GetTempPath(), "OpenCodePrism-" + Guid.NewGuid().ToString("N"));
         readonly string path;
         FileStream verified;
@@ -172,6 +183,7 @@ static class Managed {
 
         public Installer(Uri server, Release item, CancellationToken stop, IProgress<int> progress) {
             var url = Verify(server, item);
+            Version = item.version;
             path = Path.Combine(directory, "PrismSetup.exe");
             Directory.CreateDirectory(directory);
             try {
@@ -197,7 +209,8 @@ static class Managed {
 
         public void Start() {
             using (var process = Process.Start(new ProcessStartInfo {
-                FileName = path, UseShellExecute = false, WorkingDirectory = directory
+                FileName = path, Arguments = Registered ? "/S /PRISMUPDATE" : "",
+                UseShellExecute = false, WorkingDirectory = directory
             })) {
                 if (process == null) throw new IOException();
                 started = true;

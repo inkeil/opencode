@@ -37,6 +37,8 @@ const keys: Record<Table, string> = {
   members: "space,email",
   removed_budgets: "space,email",
   sessions: "hash",
+  device_sessions: "session",
+  device_refreshes: "hash",
   cas_sessions: "hash",
   client_settings: "slot",
   client_releases: "channel,version",
@@ -143,16 +145,19 @@ export async function transfer(source: Backend, target: Backend, backup: boolean
       await target.initialize(true)
       let total = 0
       for (const table of tables) {
-        if (backup && ["sessions", "cas_sessions", "client_passes"].includes(table)) continue
+        if (backup && ["sessions", "device_sessions", "device_refreshes", "cas_sessions", "client_passes"].includes(table))
+          continue
         phase = "表 " + table + " 结构或数据校验失败，请核对版本、权限和空间"
         const fields = await columns(target, table)
         const origin = await columns(source, table)
-        // Read-only backups may predate model profiles or external sign-in.
+        // Older source databases may predate model profiles, external sign-in or device sessions.
         if (
           [
             "model_profiles",
             "login_providers",
             "login_identities",
+            "device_sessions",
+            "device_refreshes",
             "cas_sessions",
             "client_settings",
             "client_releases",

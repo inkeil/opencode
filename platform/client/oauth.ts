@@ -1,4 +1,5 @@
 import { createHash, randomBytes } from "node:crypto"
+import { hostname } from "node:os"
 import { address, ClientError, discard, type Account } from "./account"
 
 const client = "prism-desktop"
@@ -28,24 +29,32 @@ function page(title: string, message: string, status = 200) {
   )
 }
 
-async function exchange(origin: string, code: string, verifier: string, redirect: string) {
+export type Refresh = { refreshToken: string; expires: number; remember: boolean }
+type Grant = Account & { refresh?: Refresh }
+
+export async function supportsDeviceLogin(origin: string) {
+  const res = await fetch(origin + "/api/client/bootstrap", {
+    redirect: "error",
+    signal: AbortSignal.timeout(5000),
+  }).catch(() => undefined)
+  return !!res?.ok && (await res.json().catch(() => null))?.supportsDeviceLogin === true
+}
+
+async function exchange(origin: string, fields: Record<string, string>, remember?: boolean): Promise<Grant> {
   const start = Date.now()
   const res = await fetch(origin + "/oauth/token", {
     method: "POST",
     redirect: "error",
     signal: AbortSignal.timeout(15000),
     headers: { "content-type": "application/x-www-form-urlencoded" },
-    body: new URLSearchParams({
-      grant_type: "authorization_code",
-      client_id: client,
-      code,
-      code_verifier: verifier,
-      redirect_uri: redirect,
-    }),
+    body: new URLSearchParams({ client_id: client, ...fields }),
+  }).catch(() => {
+    throw new ClientError("暂时无法连接登录服务，请检查网络后重试", 503)
   })
-  if (!res.ok) throw Error()
-  const token = await res.json()
+  const token = await res.json().catch(() => null)
+  if (res.status === 400 && token?.error === "invalid_grant") throw new ClientError("登录已失效，请重新登录", 401)
   if (
+    !res.ok ||
     typeof token?.access_token !== "string" ||
     !/^[a-f0-9]{64}$/i.test(token.access_token) ||
     token.token_type !== "Bearer" ||
@@ -54,20 +63,49 @@ async function exchange(origin: string, code: string, verifier: string, redirect
     token.expires_in <= 0 ||
     !Number.isSafeInteger(start + token.expires_in * 1000)
   )
-    throw Error()
-  return { token: token.access_token as string, expires: start + token.expires_in * 1000 }
+    throw new ClientError("服务暂时无法完成登录，请稍后重试", 503)
+  const account = { token: token.access_token as string, expires: start + token.expires_in * 1000 }
+  if (remember === undefined) return account
+  if (
+    typeof token.refresh_token !== "string" ||
+    !/^[a-f0-9]{64}$/i.test(token.refresh_token) ||
+    token.remember_device !== remember ||
+    !Number.isSafeInteger(token.refresh_expires_in) ||
+    token.refresh_expires_in <= 0 ||
+    !Number.isSafeInteger(start + token.refresh_expires_in * 1000)
+  )
+    throw new ClientError("服务返回的续期信息无效，请重新登录", 503)
+  return {
+    ...account,
+    refresh: { refreshToken: token.refresh_token, expires: start + token.refresh_expires_in * 1000, remember },
+  }
 }
 
-export function authorize(input: string) {
+export async function refresh(origin: string, device: Refresh) {
+  if (device.expires <= Date.now()) throw new ClientError("登录已到期，请重新登录", 401)
+  return exchange(origin, { grant_type: "refresh_token", refresh_token: device.refreshToken }, device.remember)
+}
+
+export async function revoke(origin: string, device: Refresh) {
+  await fetch(origin + "/oauth/revoke", {
+    method: "POST",
+    redirect: "error",
+    signal: AbortSignal.timeout(15000),
+    headers: { "content-type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({ client_id: client, token: device.refreshToken }),
+  }).catch(() => {})
+}
+
+export function authorize(input: string, remember?: boolean) {
   const origin = address(input)
   const state = randomBytes(32).toString("base64url")
   const verifier = randomBytes(32).toString("base64url")
   const expires = Date.now() + 300000
-  const { promise, resolve, reject } = Promise.withResolvers<Account>()
-  let outcome: Account | ClientError | undefined
+  const { promise, resolve, reject } = Promise.withResolvers<Grant>()
+  let outcome: Grant | ClientError | undefined
   let exchanging = false
 
-  function finish(value: Account | ClientError) {
+  function finish(value: Grant | ClientError) {
     if (outcome) return
     outcome = value
     clearTimeout(timer)
@@ -110,7 +148,16 @@ export function authorize(input: string) {
       }
       exchanging = true
       try {
-        const account = await exchange(origin, code, verifier, redirect)
+        const account = await exchange(
+          origin,
+          {
+            grant_type: "authorization_code",
+            code,
+            code_verifier: verifier,
+            redirect_uri: redirect,
+          },
+          remember,
+        )
         if (outcome) {
           void discard(origin, account)
           return page("授权已取消或超时", "请返回客户端重新登录。", 410)
@@ -140,6 +187,11 @@ export function authorize(input: string) {
     code_challenge: createHash("sha256").update(verifier).digest("base64url"),
     code_challenge_method: "S256",
   }).toString()
+  if (remember !== undefined) {
+    url.searchParams.set("remember_device", remember ? "1" : "0")
+    const name = hostname()
+    if (/^[\p{L}\p{N}_.-]{1,64}$/u.test(name)) url.searchParams.set("device_name", name)
+  }
   return {
     url: url.href,
     expires,

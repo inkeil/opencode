@@ -19,6 +19,9 @@
 !platform/client/native/windows/Login.cs
 !platform/client/native/windows/Login.xaml
 !platform/client/native/windows/IconFile.cs
+!platform/client/native/windows/DeviceSession.cs
+!platform/client/native/windows/UpdateSession.cs
+!platform/client/native/windows/WorkspaceUpdate.cs
 !platform/client/native/windows/setup.nsi
 !platform/client/native/windows/worker.ts
 !platform/client/native/windows/docker-package.ts

@@ -1,4 +1,4 @@
-﻿[CmdletBinding()]
+[CmdletBinding()]
 param(
     [Parameter(Mandatory=$true)][string] $BunPath,
     [Parameter(Mandatory=$true)][string] $Output,
@@ -38,7 +38,7 @@ function Test-PrismKit([IO.Stream] $InputStream) {
             if (!$entry -or !$entry.Length) { throw "请提供带便携 PowerShell 的完整 Windows 工具包，缺少 $name" }
         }
         foreach ($name in 'Initialize-Worker.ps1','worker.ps1','worker.ts','package.ps1','publish.ps1','preset.ps1','setup.nsi',
-            'Branding.cs','IconFile.cs','Prism.cs','Managed.cs','Login.cs','Login.xaml','../../../release.ts') {
+            'Branding.cs','IconFile.cs','Prism.cs','Managed.cs','Login.cs','Login.xaml','WorkspaceUpdate.cs','UpdateSession.cs','DeviceSession.cs','../../../release.ts') {
             $relative = if ($name -eq '../../../release.ts') { 'release.ts' } else { 'client/native/windows/' + $name }
             $entry = $zip.GetEntry("platform/$relative")
             if (!$entry) { throw "工具包缺少 $relative" }

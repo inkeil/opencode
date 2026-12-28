@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System;
 using System.Diagnostics;
 using System.Drawing;
@@ -260,8 +261,64 @@ static class WindowsBrand {
     }
 }
 
-// The bundled native app owns a separate process and taskbar button. Keep the HICONs
-// alive until that particular process exits or replaces them with a new brand.
+// Limit all window operations to top-level windows of the already verified child.
+// Remember the last one we saw so "close to tray" can still be reversed.
+static class WorkspaceWindows {
+    delegate bool Visit(IntPtr hwnd, IntPtr data);
+    [DllImport("user32.dll")] static extern bool EnumWindows(Visit callback, IntPtr data);
+    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr hwnd, out int pid);
+    [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr hwnd, int kind);
+    [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr hwnd);
+    [DllImport("user32.dll")] static extern bool IsWindowEnabled(IntPtr hwnd);
+    [DllImport("user32.dll")] static extern bool IsIconic(IntPtr hwnd);
+    [DllImport("user32.dll")] static extern bool ShowWindowAsync(IntPtr hwnd, int command);
+    [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr hwnd);
+    [DllImport("user32.dll")] static extern IntPtr GetLastActivePopup(IntPtr hwnd);
+    [DllImport("user32.dll")] static extern bool PostMessage(IntPtr hwnd, int message, IntPtr wParam, IntPtr lParam);
+
+    public static bool Owned(IntPtr hwnd, int pid) {
+        int owner;
+        return hwnd != IntPtr.Zero && GetWindowThreadProcessId(hwnd, out owner) != 0 &&
+            owner == pid && GetWindow(hwnd, 4 /* GW_OWNER */) == IntPtr.Zero;
+    }
+
+    public static List<IntPtr> Visible(Process app) {
+        var windows = new List<IntPtr>();
+        if (app.HasExited) return windows;
+        int pid = app.Id;
+        EnumWindows((hwnd, unused) => {
+            if (IsWindowVisible(hwnd) && Owned(hwnd, pid)) windows.Add(hwnd);
+            return true;
+        }, IntPtr.Zero);
+        return windows;
+    }
+
+    public static bool Show(Process app, IntPtr last) {
+        var windows = Visible(app);
+        var hwnd = windows.Count == 0 ? last : windows[0];
+        if (app.HasExited || !Owned(hwnd, app.Id)) return false;
+        if (IsIconic(hwnd)) ShowWindowAsync(hwnd, 9 /* SW_RESTORE */);
+        else if (!IsWindowVisible(hwnd)) ShowWindowAsync(hwnd, 5 /* SW_SHOW */);
+        var popup = GetLastActivePopup(hwnd);
+        int owner;
+        SetForegroundWindow(IsWindowVisible(popup) && GetWindowThreadProcessId(popup, out owner) != 0 &&
+            owner == app.Id ? popup : hwnd);
+        return true;
+    }
+
+    public static bool Close(Process app, IntPtr last) {
+        var windows = Visible(app);
+        if (windows.Count == 0 && Owned(last, app.Id)) windows.Add(last);
+        if (windows.Count == 0 || app.HasExited || windows.Exists(hwnd => !IsWindowEnabled(hwnd))) return false;
+        // Request a normal close on each window. No termination or synthetic key presses.
+        foreach (var hwnd in windows)
+            if (!Owned(hwnd, app.Id) || !PostMessage(hwnd, 0x0010 /* WM_CLOSE */, IntPtr.Zero, IntPtr.Zero)) return false;
+        return true;
+    }
+}
+
+// The native workspace can open additional taskbar windows. Keep each pair of
+// HICONs alive until all windows have accepted their replacement or closed.
 sealed class WorkspaceBrand : IDisposable {
     [DllImport("user32.dll", SetLastError = true)]
     static extern IntPtr SendMessageTimeout(IntPtr hwnd, uint message, IntPtr kind, IntPtr icon,
@@ -270,18 +327,32 @@ sealed class WorkspaceBrand : IDisposable {
     readonly CancellationTokenSource stop = new CancellationTokenSource();
     readonly Uri server;
     readonly Process process;
+    readonly WorkspaceUpdate monitor;
     readonly object guard = new object();
+    readonly List<IntPtr> known = new List<IntPtr>();
+    readonly List<Icon> retired = new List<Icon>();
+    readonly Timer timer;
     Icon small, large;
     string current;
 
-    public WorkspaceBrand(int pid, string exe, Uri server) {
+    public WorkspaceBrand(int pid, string exe, Uri server, WorkspaceUpdate monitor = null) {
         this.server = server;
+        this.monitor = monitor;
         process = Process.GetProcessById(pid);
         if (!String.Equals(process.MainModule.FileName, exe, StringComparison.OrdinalIgnoreCase)) {
             process.Dispose();
             throw new InvalidOperationException();
         }
+        timer = new Timer(Poll, null, 1000, 5000);
         Refresh(null);
+    }
+
+    internal static Icon IconFor(Branding theme) {
+        if (theme != null && !String.IsNullOrEmpty(theme.IconSource)) {
+            try { return new Icon(theme.IconFilePath()); }
+            catch (Exception) { } // Read-only profile or corrupt cache.
+        }
+        return Icon.ExtractAssociatedIcon(typeof(Prism).Assembly.Location) ?? (Icon)SystemIcons.Application.Clone();
     }
 
     public void Refresh(Managed.Bootstrap data) {
@@ -290,43 +361,70 @@ sealed class WorkspaceBrand : IDisposable {
                 if (stop.IsCancellationRequested) return;
                 try {
                     var theme = data == null ? Branding.Load(server) : Branding.Refresh(server, data, stop.Token);
-                    var path = theme == null ? null : theme.IconFilePath();
-                    if (path == null) path = typeof(Prism).Assembly.Location;
-                    for (int i = 0; i < 100 && !process.HasExited; i++) {
-                        process.Refresh();
-                        var window = process.MainWindowHandle;
-                        if (window != IntPtr.Zero) {
-                            if (current != path) {
-                                using (var file = path.EndsWith(".ico", StringComparison.OrdinalIgnoreCase) ?
-                                    new Icon(path) : Icon.ExtractAssociatedIcon(path)) {
-                                    Replace(window, ref small, file, 16, 0);
-                                    Replace(window, ref large, file, 32, 1);
-                                    current = path;
-                                }
+                    var source = theme == null ? null : theme.IconSource;
+                    if (small == null || current != source) {
+                        using (var file = IconFor(theme)) {
+                            var nextSmall = new Icon(file, SystemInformationSize(true));
+                            var nextLarge = new Icon(file, SystemInformationSize(false));
+                            if (small != null) {
+                                retired.Add(small);
+                                retired.Add(large);
                             }
-                            return;
+                            small = nextSmall;
+                            large = nextLarge;
+                            current = source;
                         }
-                        if (stop.Token.WaitHandle.WaitOne(100)) return;
                     }
-                } catch (Exception) { } // Optional presentation must not block a close, logout or relaunch.
+                    Apply(theme);
+                } catch (Exception) { } // Appearance failures never interrupt a desktop session.
             }
         });
     }
 
-    static void Replace(IntPtr hwnd, ref Icon previous, Icon source, int size, int kind) {
-        var icon = new Icon(source, size, size);
-        IntPtr result;
-        if (SendMessageTimeout(hwnd, 0x0080, (IntPtr)kind, icon.Handle, 2, 500, out result) == IntPtr.Zero) {
-            icon.Dispose();
-            return;
+    static Size SystemInformationSize(bool small) {
+        return small ? System.Windows.Forms.SystemInformation.SmallIconSize : System.Windows.Forms.SystemInformation.IconSize;
+    }
+
+    void Poll(object state) {
+        if (!Monitor.TryEnter(guard)) return;
+        try {
+            if (!stop.IsCancellationRequested && small != null) Apply(null);
+        } catch (Exception) { }
+        finally { Monitor.Exit(guard); }
+    }
+
+    void Apply(Branding theme) {
+        var windows = WorkspaceWindows.Visible(process);
+        known.RemoveAll(hwnd => !WorkspaceWindows.Owned(hwnd, process.Id));
+        foreach (var hwnd in windows) if (!known.Contains(hwnd)) known.Add(hwnd);
+        if (monitor != null) monitor.Refresh(theme, windows.Count == 0 ? IntPtr.Zero : windows[0]);
+        bool replaced = true;
+        foreach (var hwnd in known) {
+            if (stop.IsCancellationRequested || process.HasExited) return;
+            if (!Set(hwnd, 0, small) || !Set(hwnd, 1, large)) replaced = false;
         }
-        if (previous != null) previous.Dispose();
-        previous = icon;
+        if (replaced) ReleaseRetired();
+    }
+
+    static bool Set(IntPtr hwnd, int kind, Icon icon) {
+        IntPtr result;
+        const uint flags = 2 | 32; // SMTO_ABORTIFHUNG | SMTO_ERRORONEXIT
+        if (SendMessageTimeout(hwnd, 0x007F /* WM_GETICON */, (IntPtr)kind, IntPtr.Zero, flags, 200, out result) == IntPtr.Zero)
+            return false;
+        return result == icon.Handle ||
+            SendMessageTimeout(hwnd, 0x0080 /* WM_SETICON */, (IntPtr)kind, icon.Handle, flags, 200, out result) != IntPtr.Zero;
+    }
+
+    void ReleaseRetired() {
+        foreach (var icon in retired) icon.Dispose();
+        retired.Clear();
     }
 
     public void Dispose() {
+        timer.Dispose();
         stop.Cancel();
         lock (guard) {
+            ReleaseRetired();
             if (small != null) small.Dispose();
             if (large != null) large.Dispose();
             process.Dispose();
