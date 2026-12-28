@@ -2,7 +2,7 @@ import { timingSafeEqual } from "node:crypto"
 import { dirname, join } from "node:path"
 import { lstat, mkdir, open, readFile, rename, unlink, writeFile } from "node:fs/promises"
 import { path } from "./database"
-import { asset, readManifest, root, settings, trustedKey, verifiedFile } from "./management"
+import { asset, brandPrefix, readManifest, root, settings, trustedKey, verifiedFile } from "./management"
 import { digest, regular, validBrand, validRelease, validVersion, type Release } from "./release"
 import { fail, hash, log, rows, run, secret, transaction } from "./store"
 
@@ -113,6 +113,7 @@ async function preset(input: Record<string, unknown>, origin: string) {
   const data = await settings(origin)
   if (data.revision !== input.revision) fail(409, "品牌或打包配置已更新，请刷新后重新确认")
   const { id, name, subtitle, accent, vendor, copyright } = data.brand
+  const filePrefix = brandPrefix(data.brand.filePrefix)
   if (!validBrand(id)) fail(409, "请先保存客户端配置以生成独立品牌标识")
   const { showTemplates, showQuickStart, colorIcons } = data.config
   if (
@@ -131,7 +132,7 @@ async function preset(input: Record<string, unknown>, origin: string) {
   return {
     schema: 1,
     platform: "windows-x64",
-    brand: { id, name, subtitle, accent, vendor, copyright },
+    brand: { id, name, subtitle, accent, vendor, copyright, ...(filePrefix ? { filePrefix } : {}) },
     logo: dataUrl(data.logo),
     icon: dataUrl(data.icon),
     ...data.packaging,

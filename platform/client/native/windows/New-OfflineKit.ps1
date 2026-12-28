@@ -24,17 +24,18 @@ function Add-PrismKitFile([string]$Root, [string]$Relative, [string]$Name) {
 foreach ($item in 'Build.ps1','Build.cmd','README.md') {
     Add-PrismKitFile "$PSScriptRoot\kit" $item $item
 }
-foreach ($item in 'Branding.cs','IconFile.cs','Managed.cs','Login.cs','Prism.cs','Login.xaml','WorkspaceUpdate.cs','UpdateSession.cs','DeviceSession.cs',
-    'package.ps1','publish.ps1','preset.ps1','setup.nsi','worker.ps1','worker.ts','Initialize-Worker.ps1') {
+foreach ($item in 'package.ps1','publish.ps1','preset.ps1','setup.nsi','worker.ps1','worker.ts','Initialize-Worker.ps1') {
     Add-PrismKitFile $PSScriptRoot $item "platform/client/native/windows/$item"
 }
 foreach ($item in @('release.ts') + @(Get-PrismClientFiles)) {
     Add-PrismKitFile $platform $item "platform/$item"
 }
-foreach ($item in Get-PrismDesktopFiles "$Tools\desktop") {
-    Add-PrismKitFile "$Tools\desktop" $item "tools/desktop/$item"
+$desktop = Get-PrismDesktopDirectory $Tools
+Add-PrismKitFile $desktop 'prism-workspace.json' 'tools/desktop/prism-workspace.json'
+foreach ($item in Get-PrismDesktopFiles $desktop) {
+    Add-PrismKitFile $desktop $item "tools/desktop/$item"
 }
-foreach ($item in 'bun.exe','BUN-LICENSE.md','prism.ico') {
+foreach ($item in 'bun.exe','BUN-LICENSE.md','prism.ico','prism-launcher.exe','stamp.js') {
     Add-PrismKitFile $Tools $item "tools/$item"
 }
 $nsis = Join-Path $Tools 'nsis'

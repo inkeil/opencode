@@ -31,14 +31,15 @@ function Test-PrismKit([IO.Stream] $InputStream) {
                 $path -match '(?i)(^|/)(\.env[^/]*|preset\.json|credentials\.json)$|\.(key|pfx|p12|pem|pub|token|db|sqlite|log)$' -or
                 $expanded -gt 2GB) { throw '离线包包含重复路径、未允许的内容或体积超出限制。' }
         }
-        foreach ($name in 'powershell/pwsh.exe','powershell/powershell.config.json','tools/bun.exe','tools/nsis/makensis.exe',
+        foreach ($name in 'powershell/pwsh.exe','powershell/powershell.config.json','tools/bun.exe','tools/nsis/makensis.exe','tools/prism-launcher.exe','tools/stamp.js',
             'tools/desktop/opencode-cli.exe','tools/desktop/opencode-desktop.exe','tools/desktop/opencode-desktop.dll',
+            'tools/desktop/prism-workspace.json','tools/desktop/opencode-cli.version','tools/desktop/i18n/zh.txt','tools/desktop/i18n/zh.spans',
             'package.json','Build.cmd','Build.ps1') {
             $entry = $zip.GetEntry($name)
             if (!$entry -or !$entry.Length) { throw "请提供带便携 PowerShell 的完整 Windows 工具包，缺少 $name" }
         }
         foreach ($name in 'Initialize-Worker.ps1','worker.ps1','worker.ts','package.ps1','publish.ps1','preset.ps1','setup.nsi',
-            'Branding.cs','IconFile.cs','Prism.cs','Managed.cs','Login.cs','Login.xaml','WorkspaceUpdate.cs','UpdateSession.cs','DeviceSession.cs','../../../release.ts') {
+            '../../../release.ts') {
             $relative = if ($name -eq '../../../release.ts') { 'release.ts' } else { 'client/native/windows/' + $name }
             $entry = $zip.GetEntry("platform/$relative")
             if (!$entry) { throw "工具包缺少 $relative" }

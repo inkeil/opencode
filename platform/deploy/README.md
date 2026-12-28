@@ -17,7 +17,7 @@
 | Windows，Docker Desktop 使用 Linux 容器 | `.\prism.cmd builder` |
 | Linux，Docker Compose v2 | `sh prism.sh builder` |
 
-- 第一次构建需要从 Debian、NuGet、GitHub 和 npm 获取依赖。镜像内使用 Mono、.NET Framework 4.8 引用程序集和 NSIS，将仓库中的 WPF 启动器和 Windows x64 运行时打进同一个安装包。编译引用和上游运行时会校验 SHA-256。后续打包使用镜像中的工具和文件。服务端离线工具包下载仍需单独提供 ZIP。
+- 首次创建构建节点前，按 [Windows 模板构建说明](../client/native/windows/WINDOWS.md) 生成通用启动器和中文工作区。请在含有这些产物的仓库根目录构建，只有源码的 Linux 主机可从可信的 Windows 构建机复制对应的 `platform/client/native/windows/prebuilt/`。模板不含私钥或安装配置。首次构建镜像会从 Debian、GitHub 和 npm 获取 NSIS、Bun 运行时及许可证。后续后台一键打包直接使用镜像内的模板，变更品牌、版本或发布公钥时无需编译 Rust。服务端离线工具包下载仍需单独提供 ZIP。
 - 新部署把签名私钥和节点令牌保存在 `builder_keys` 卷。临时的 `builder-init` 没有网络，只向网关数据卷写入公钥与节点令牌。常驻节点只读挂载签名目录，不挂载网关数据卷或 Docker 套接字。单独备份签名卷，常规数据库备份不含它。切勿将私钥放进代码仓库或网关数据目录。
 - **已有 Windows 节点**先等打包结束，停掉旧节点。在本目录未跟踪的 `.env` 里设置 `PRISM_BUILDER_KEYS` 为原节点密钥目录的绝对路径。该目录须提供 `release-private.pem` 与 `platform.sqlite.worker.token`，容器内的 bun 用户须能只读访问。脚本核对已有公钥与令牌，冲突会停止并保留原文件。切换时不要重新生成密钥，否则已安装的客户端将无法信任新版本。
 - 节点通过 Compose 内网访问 `http://server:8787`，只允许向客户端写入 `PRISM_PUBLIC_ORIGIN` 指定的外部地址，默认是本机回环地址。外部部署请配置 HTTPS 并保持后台预置地址一致。修改外部地址后再次运行 `builder`。节点不需要对外开放端口。

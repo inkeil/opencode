@@ -1,4 +1,4 @@
-// Linux cross-build. Compile the same WPF sources and NSIS script without executing Windows binaries.
+// Stamp the shared Rust launcher template without running Windows binaries.
 import { createPrivateKey, createPublicKey } from "node:crypto"
 import { copyFile, mkdir, readdir, readFile, writeFile } from "node:fs/promises"
 import { dirname, join } from "node:path"
@@ -27,7 +27,7 @@ async function execute(command: string[]) {
   if ((await proc.exited) !== 0) throw Error("打包工具执行失败")
 }
 
-// Mono returns empty strings for NSIS version resources. Check the UTF-16 StringFileInfo
+// Check the UTF-16 StringFileInfo
 // records written by setup.nsi in the installer stub, before signing the compressed payload.
 async function verifyInstaller(file: string, expected: Record<string, string>) {
   const stub = Buffer.from(
@@ -63,7 +63,7 @@ function fields(value: unknown, names: string[]) {
     throw Error("预置配置字段不正确")
 }
 
-// Only the validated name, vendor and copyright become literals in C# and NSIS.
+// Only the validated name, vendor and copyright become literals in NSIS.
 function label(value: unknown, limit: number) {
   if (
     typeof value !== "string" ||
@@ -89,7 +89,9 @@ fields(data, [
   "channel",
   "config",
 ])
-fields(data.brand, ["id", "name", "subtitle", "accent", "vendor", "copyright"])
+const optional = Object.hasOwn(data.brand ?? {}, "filePrefix") ? ["filePrefix"] : []
+fields(data.brand, ["id", "name", "subtitle", "accent", "vendor", "copyright", ...optional])
+for (const k of optional) label(data.brand[k], 32)
 fields(data.config, ["showTemplates", "showQuickStart", "colorIcons"])
 const { brand, version, channel, origin } = data
 const url = new URL(origin)
@@ -122,10 +124,10 @@ const pub = createPublicKey(createPrivateKey(await readFile(args.private!)))
 const key = releaseKey(String(pub.export({ type: "spki", format: "pem" }))).export({ format: "jwk" })
 const modulus = Buffer.from(key.n!, "base64url").toString("base64")
 const exponent = Buffer.from(key.e!, "base64url").toString("base64")
-const embedded = Buffer.from(JSON.stringify(data)).toString("base64")
+
 
 console.log("PRISM_STAGE=brand")
-let icon = join(tools, "prism.ico")
+const icon = join(work, "brand.ico")
 for (const image of [data.logo, data.icon]) {
   if (image === "") continue
   if (
@@ -134,9 +136,6 @@ for (const image of [data.logo, data.icon]) {
     !/^data:image\/png;base64,[a-zA-Z0-9+/]+={0,2}$/.test(image)
   )
     throw Error("软件图标格式不正确")
-  icon = join(work, "brand.ico")
-  await writeFile(join(work, "brand.png"), Buffer.from(image.slice(22), "base64"))
-  await execute(["mono", "/opt/icon.exe", join(work, "brand.png"), icon])
 }
 const signature = "prism-windows-x64-v2/" + channel + "/" + brand.id
 const defs = { APP: app, BRAND_ID: brand.id, VENDOR: vendor, COPYRIGHT: copyright, SIGNATURE_ID: signature }
@@ -148,79 +147,23 @@ await writeFile(
       .join("\n") +
     "\n",
 )
-const attributes = {
-  Title: app,
-  Description: app,
-  Product: app,
-  Company: vendor,
-  Copyright: copyright,
-  FileVersion: version + ".0",
-  InformationalVersion: version,
-}
-const constants = {
-  Version: version,
-  Channel: channel,
-  BrandId: brand.id,
-  Preset: embedded,
-  Modulus: modulus,
-  Exponent: exponent,
-}
-const metadata = [
-  ...Object.entries(attributes).map(([k, v]) => "[assembly: System.Reflection.Assembly" + k + '(@"' + v + '")]'),
-  "static class Build {",
-  ...Object.entries(constants).map(([k, v]) => "public const string " + k + ' = "' + v + '";'),
-  "}",
-]
-await writeFile(join(work, "Build.cs"), metadata.join("\n"))
 console.log("PRISM_STAGE=compile")
 await mkdir(stage)
-const refs = [
-  "mscorlib",
-  "System",
-  "System.Core",
-  "System.Drawing",
-  "System.Windows.Forms",
-  "System.Security",
-  "System.Xml",
-  "System.Xaml",
-  "System.Web.Extensions",
-  "WindowsBase",
-  "PresentationCore",
-  "PresentationFramework",
-  "Microsoft.CSharp",
-]
-await execute([
-  "mcs",
-  "-noconfig",
-  "-nostdlib",
-  "-target:winexe",
-  "-platform:x64",
-  "-optimize+",
-  ...refs.map((r) => "-r:/opt/refs/" + r + ".dll"),
-  "-resource:" + join(src, "Login.xaml") + ",Login.xaml",
-  "-win32icon:" + icon,
-  "-out:" + join(stage, "Prism.exe"),
-  ...[
-    "Prism.cs",
-    "Login.cs",
-    "Managed.cs",
-    "Branding.cs",
-    "IconFile.cs",
-    "WorkspaceUpdate.cs",
-    "UpdateSession.cs",
-    "DeviceSession.cs",
-  ].map((f) => join(src, f)),
-  "Build.cs",
-])
+await writeFile(join(work, "public.json"), JSON.stringify({
+  version, channel, brandId: brand.id, preset: data, origin, modulus, exponent,
+}))
+const desktop = join(tools, "desktop")
+await execute([process.execPath, "--no-env-file", join(tools, "stamp.js"), tools, work, desktop])
+const names = await Bun.file(join(work, "names.json")).json()
 console.log("PRISM_STAGE=stage")
-const files = ["Prism.exe"]
+const files = [names.main]
 async function include(root: string, file: string, folder: string) {
-  const dest = join(folder, file)
+  const dest = join(folder, root === desktop ? (names.files[file] ?? file) : file)
   await mkdir(dirname(join(stage, dest)), { recursive: true })
-  await copyFile(join(root, file), join(stage, dest))
+  const source = root === desktop && file === "opencode-desktop.exe" ? join(work, "loader.exe") : join(root, file)
+  await copyFile(source, join(stage, dest))
   files.push(dest)
 }
-const desktop = join(tools, "desktop")
 for (const file of [
   "opencode-desktop.exe",
   "opencode-desktop.dll",

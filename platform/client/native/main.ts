@@ -14,6 +14,8 @@ const addressFile = join(home, "address.txt")
 const fallback = address(Bun.env.PRISM_DEFAULT_ORIGIN || "http://127.0.0.1:8787")
 const fixed = Bun.env.PRISM_FIXED_ORIGIN === "1"
 const brandID = Bun.env.PRISM_BRAND_ID
+const about = Bun.env.PRISM_ABOUT
+delete Bun.env.PRISM_ABOUT
 const updateBridge = Bun.env.PRISM_UPDATE_BRIDGE === "1"
 const deviceBridge = Bun.env.PRISM_DEVICE_BRIDGE === "1"
 delete Bun.env.PRISM_UPDATE_BRIDGE
@@ -395,13 +397,13 @@ async function showWorkspace(service: Service) {
     await Bun.write(join(plugin, "init.js"), script.replace("__PRISM_ENDPOINT__", bridge.url.origin + "/account").replace("__PRISM_KEY__", key))
     if (service.env.RUNE_DIRS_ROOT) prepareLayout(service.env.RUNE_DIRS_ROOT)
     app = Bun.spawn([desktop, "--plugin-dir", directory, "--server", service.ready, "--app-id=OpenCode.Prism"], {
-      env: service.env,
+      env: about ? { ...service.env, PRISM_ABOUT: about } : service.env,
       stdin: "ignore",
       stdout: "ignore",
       stderr: "ignore",
     })
     console.log("WINDOW " + app.pid)
-    if ((await app.exited) !== 0) throw Error("Desktop unavailable")
+    if ((await app.exited) !== 0) throw Error("工作区异常退出，请重启客户端。")
   } finally {
     bridge.stop(true)
     while (busy) await Bun.sleep(50)

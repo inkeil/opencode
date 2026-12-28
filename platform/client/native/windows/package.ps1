@@ -2,7 +2,7 @@
 param(
     [Parameter(Mandatory)][string]$Tools,
     [Parameter(Mandatory)][string]$Output,
-    [string]$ClientVersion = '2.6.11',
+    [string]$ClientVersion = '2.6.12',
     [ValidateSet('stable', 'beta')][string]$Channel = 'stable',
     [string]$ReleasePublicKey,
     [string]$Preset,
@@ -19,32 +19,25 @@ $Tools = (Get-Item -LiteralPath $Tools).FullName
 $workspace = if ($WorkDirectory) { $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($WorkDirectory) } else { $Tools }
 $Output = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Output)
 $platform = [IO.Path]::GetFullPath("$PSScriptRoot\..\..\..")
-$desktop = Join-Path $Tools 'desktop'
-$csc = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
+$desktop = Get-PrismDesktopDirectory $Tools
 $nsis = Join-Path $Tools 'nsis\makensis.exe'
 $icon = Join-Path $Tools 'prism.ico'
 $bun = Join-Path $Tools 'bun.exe'
 $license = Join-Path $Tools 'BUN-LICENSE.md'
-$launcher = Join-Path $PSScriptRoot 'Prism.cs'
-$login = Join-Path $PSScriptRoot 'Login.cs'
-$managed = Join-Path $PSScriptRoot 'Managed.cs'
-$branding = Join-Path $PSScriptRoot 'Branding.cs'
-$encoder = Join-Path $PSScriptRoot 'IconFile.cs'
-$updates = Join-Path $PSScriptRoot 'WorkspaceUpdate.cs'
-$device = Join-Path $PSScriptRoot 'DeviceSession.cs'
-$transfer = Join-Path $PSScriptRoot 'UpdateSession.cs'
-$xaml = Join-Path $PSScriptRoot 'Login.xaml'
+$launcher = Join-Path $Tools 'prism-launcher.exe'
+$stamp = Join-Path $Tools 'stamp.js'
 $setup = Join-Path $PSScriptRoot 'setup.nsi'
 $sources = Get-PrismClientFiles
 $runtime = Get-PrismDesktopFiles $desktop
 
 if ([IO.Path]::GetExtension($Output) -ne '.exe' -or
     $Output.StartsWith("$desktop\", [StringComparison]::OrdinalIgnoreCase) -or
-    $Output -in @($bun, $nsis, $csc)) {
+    $Output.StartsWith("$Tools\desktop\", [StringComparison]::OrdinalIgnoreCase) -or
+    $Output -in @($bun, $nsis, $launcher)) {
     throw '请在桌面端源文件夹之外指定独立的 .exe 输出文件。'
 }
 $inputs = @(
-    $csc, $nsis, $icon, $bun, $license, $launcher, $login, $managed, $xaml, $setup, $branding, $encoder, $updates, $device, $transfer
+    $nsis, $icon, $bun, $license, $launcher, $stamp, $setup
     foreach ($path in $runtime) { Join-Path $desktop $path }
     foreach ($path in $sources) { Join-Path $platform $path }
 )
@@ -141,7 +134,7 @@ if ($package.packageManager -match '^bun@(\d+\.\d+\.\d+)' -and $bunVersion -ne $
 Write-Host "Prism $ClientVersion ($Channel) / OpenCode $version / Bun $bunVersion"
 Write-Host 'PRISM_STAGE=brand'
 $app = $vendor = $copyright = 'OpenCode Prism'
-$brandId = $embedded = ''
+$brandId = ''
 $signature = "prism-windows-x64-v1/$Channel"
 if ($settings) {
     $app = $settings.brand.name
@@ -149,20 +142,6 @@ if ($settings) {
     $copyright = if ($settings.brand.copyright) { $settings.brand.copyright } else { $vendor }
     $brandId = $settings.brand.id
     $signature = "prism-windows-x64-v2/$Channel/$brandId"
-    $json = ConvertTo-Json -InputObject $settings -Depth 6 -Compress
-    $embedded = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($json))
-    if ($settings.logo -or $settings.icon) {
-        & $csc /nologo /target:library /platform:x64 /codepage:65001 /r:System.Drawing.dll "/out:$build\encoder.dll" $encoder
-        if ($LASTEXITCODE -ne 0) { throw '图标转换工具编译失败。' }
-        $converter = [Reflection.Assembly]::Load([IO.File]::ReadAllBytes("$build\encoder.dll")).GetType('IconFile')
-        $icon = "$build\brand.ico"
-        # Validate both resources. A separate icon overrides the login logo.
-        foreach ($image in $settings.logo,$settings.icon) {
-            if (!$image) { continue }
-            $png = [Convert]::FromBase64String($image.Split(',')[1])
-            [IO.File]::WriteAllBytes($icon, $converter::FromPng($png))
-        }
-    }
 }
 @"
 !define APP "$app"
@@ -172,33 +151,21 @@ if ($settings) {
 !define SIGNATURE_ID "$signature"
 "@ | Set-Content -LiteralPath "$build\brand.nsh" -Encoding utf8BOM
 Write-Host 'PRISM_STAGE=compile'
-$metadata = Join-Path $build 'Build.cs'
-@"
-[assembly: System.Reflection.AssemblyTitle(@"$app")]
-[assembly: System.Reflection.AssemblyDescription(@"$app")]
-[assembly: System.Reflection.AssemblyProduct(@"$app")]
-[assembly: System.Reflection.AssemblyCompany(@"$vendor")]
-[assembly: System.Reflection.AssemblyCopyright(@"$copyright")]
-[assembly: System.Reflection.AssemblyFileVersion("$ClientVersion.0")]
-[assembly: System.Reflection.AssemblyInformationalVersion("$ClientVersion")]
-static class Build {
-    public const string Version = "$ClientVersion";
-    public const string Channel = "$Channel";
-    public const string BrandId = "$brandId";
-    public const string Preset = "$embedded";
-    public const string Modulus = "$modulus";
-    public const string Exponent = "$exponent";
-}
-"@ | Set-Content -LiteralPath $metadata -Encoding utf8
-$framework = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319"
-$references = @('/r:System.Xaml.dll','/r:System.Web.Extensions.dll',"/r:$framework\WPF\WindowsBase.dll", "/r:$framework\WPF\PresentationCore.dll", "/r:$framework\WPF\PresentationFramework.dll")
-& $csc /nologo /target:winexe /platform:x64 /optimize+ /codepage:65001 /r:System.Drawing.dll /r:Microsoft.CSharp.dll /r:System.Windows.Forms.dll /r:System.Security.dll @references "/resource:$xaml,Login.xaml" "/win32icon:$icon" "/out:$stage\Prism.exe" $launcher $login $managed $branding $encoder $updates $device $transfer $metadata
-if ($LASTEXITCODE -ne 0) { throw "启动器编译失败，退出码 $LASTEXITCODE" }
+$public = @{ version = $ClientVersion; channel = $Channel; brandId = $brandId; preset = $settings
+    origin = $(if ($settings) { $settings.origin } else { '' }); modulus = $modulus; exponent = $exponent }
+$public | ConvertTo-Json -Depth 8 -Compress | Set-Content -LiteralPath "$build\public.json" -Encoding utf8
+& $bun --no-env-file $stamp $Tools $build $desktop
+if ($LASTEXITCODE -ne 0) { throw '写入 Rust 启动器资源失败。' }
+$names = Get-Content -LiteralPath "$build\names.json" -Raw -Encoding utf8 | ConvertFrom-Json -AsHashtable
+$versionInfo = [Diagnostics.FileVersionInfo]::GetVersionInfo((Join-Path $stage $names.main))
+if ($versionInfo.FileVersion -cne "$ClientVersion.0" -or $versionInfo.ProductName -cne $app) { throw '启动器版本或品牌校验失败。' }
+$icon = Join-Path $build 'brand.ico'
 Write-Host 'PRISM_STAGE=stage'
 foreach ($path in $runtime) {
-    $target = Join-Path "$stage\desktop" $path
+    $target = Join-Path "$stage\desktop" ($names.files[$path] ?? $path)
     $null = [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($target))
-    Copy-Item -LiteralPath (Join-Path $desktop $path) -Destination $target
+    $source = if ($path -eq 'opencode-desktop.exe') { "$build\loader.exe" } else { Join-Path $desktop $path }
+    Copy-Item -LiteralPath $source -Destination $target
 }
 $null = [IO.Directory]::CreateDirectory("$stage\runtime")
 Copy-Item -LiteralPath $bun, $license -Destination "$stage\runtime"

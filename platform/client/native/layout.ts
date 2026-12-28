@@ -21,7 +21,8 @@ export function prepareLayout(root: string): Result {
     const file = lstatSync(path, { throwIfNoEntry: false })
     if (!file) {
       mkdirSync(dir, { recursive: true, mode: 0o700 })
-      const seed = { "settings.v3": { navigation }, layout, [marker]: true }
+      // Use Simplified Chinese on first launch only. Existing profiles keep their language.
+      const seed = { "settings.v3": { navigation }, language: { locale: "zh" }, layout, [marker]: true }
       writeFileSync(join(dir, namespace), JSON.stringify(seed), { flag: "wx", mode: 0o600 })
       return "seeded"
     }

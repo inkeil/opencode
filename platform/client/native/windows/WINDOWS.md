@@ -1,6 +1,29 @@
 # OpenCode Prism Windows x64 打包
 
-在仓库根目录用 64 位 PowerShell 7.2 或更新版本运行。构建机和客户端建议使用 .NET Framework 4.8，构建机使用 Windows 自带的 C# 编译器（`Framework64\v4.0.30319\csc.exe`）。首次准备工具还需要支持 Zstandard 和 LZMA 的 `bsdtar.exe`。工具准备示例要求 `bsdtar --version` 包含 `libzstd` 和 `liblzma`。部分 Windows 自带的 `tar.exe` 无法解压下面的 NSIS 包。遇到此情况可用 7-Zip 解压同一个已校验的归档，再核对 `makensis.exe` 的哈希。
+在仓库根目录用 64 位 PowerShell 7.2 或更新版本运行。首次构建启动器需要与上游一致的 Rust MSVC 工具链、Visual Studio C++ 生成工具、Windows SDK 和 Bun。使用已生成的工具包时无需安装 Rust。首次准备工具还需要支持 Zstandard 和 LZMA 的 `bsdtar.exe`。工具准备示例要求 `bsdtar --version` 包含 `libzstd` 和 `liblzma`。部分 Windows 自带的 `tar.exe` 无法解压下面的 NSIS 包。遇到此情况可用 7-Zip 解压同一个已校验的归档，再核对 `makensis.exe` 的哈希。
+
+## 准备 Rust 启动器和中文工作区
+
+先按下文准备桌面运行时、Bun、NSIS 和默认图标。启动器源码集中在 `launcher/`，窗口复用上游 `opencode-ui` 和同一版本的 Rune。托盘、快捷方式、窗口图标和 DPAPI 使用 Windows 原生接口。`platform/client/native/main.ts` 继续负责浏览器授权、账号和工作区协议。
+
+在仓库根目录运行以下命令。`$tools` 是已经准备好上游客户端和 Bun 的目录。请为首次 Rust 构建留出充足空间，示例将两个构建缓存放到仓库旁的独立目录。
+
+```powershell
+$win = './platform/client/native/windows'
+$tools = Join-Path (Split-Path -Parent (Get-Location).Path) '.prism-win-267'
+$cache = Join-Path (Split-Path -Parent (Get-Location).Path) '.prism-rust'
+& "$win/Build-Launcher.ps1" -Tools $tools -TargetDirectory "$cache/launcher"
+& "$tools/bun.exe" "$win/locales/apply.ts" --check ./packages/desktop
+& "$win/Build-Workspace.ps1" -Tools $tools -WorkDirectory "$cache/desktop" -Output "$win/prebuilt/workspace"
+```
+
+`Build-Launcher.ps1` 同时向工具目录和被 Git 忽略的 `prebuilt/` 写入通用模板及资源打包工具。`Build-Workspace.ps1` 在独立副本中合并简体中文，调用上游打包脚本生成配套 DLL、启动文件和整套语言资源。输出需要是新目录，已有产物请先另存。Windows 节点、离线工具包和 Docker 构建节点都校验 `prism-workspace.json` 的文件摘要，防止混用旧版 CLI、DLL 和语言表。只有未修改的上游桌面包时须先构建模板。
+
+首次构建需要 Git、仓库指定的 Bun、Windows x64 Rust 工具链和上游桌面的编译依赖。请允许下载锁定依赖、ripgrep、Zig 和 Ghostty。工作区脚本会调用 `Build-Cli.ps1`，从当前 Git HEAD 检出独立副本，应用项目配置名补丁，再用 `--single --skip-web-ui --skip-install` 编译工作区专用 CLI。这个私有 CLI 由启动器通过标准输入输出调用，不含独立的 Web 页面。已构建过时可用 `-Cli <路径>` 复用，脚本会隔离验证实际版本和项目 JSONC 的读取。桌面补丁和 CLI 补丁均在副本内执行，上游接口发生变化时会停止并提示核查。
+
+后台的「文件名前缀」只需填写一次。填 `xinghe` 时，入口为 `xinghe.exe`，子程序、配套 DLL 和 CLI 版本文件使用相同前缀；项目配置同时兼容 `xinghe.json`、`xinghe.jsonc`、`.xinghe/` 和上游名称。文件名前缀仅从安装包读取，线上刷新不改变可执行文件路径或项目插件的发现范围。安装标识、用户数据目录、内部服务协议和第三方运行时名称保持不变。
+
+每次同步上游后运行翻译检查。中文补充仅填上游缺项。若上游插件页结构改变，构建时会提示检查静态英文说明。Rune 修订不一致时运行 `Build-Launcher.ps1 -Tools $tools -SyncRune`，审核独立清单与锁文件的变化，重新测试、重建两组模板和构建节点。品牌、安装版本、通道、服务地址或更新公钥变化只需重新打包。
 
 ## 已准备工具时
 
@@ -20,20 +43,22 @@ BUN-LICENSE.md
 nsis/
   makensis.exe 及其 Include、Plugins、Stubs 等配套目录
 prism.ico
+prism-launcher.exe
+stamp.js
 ```
 
 ```powershell
 $tools = Join-Path (Split-Path -Parent (Get-Location).Path) '.prism-win-267'
-$out = Join-Path (Split-Path -Parent (Get-Location).Path) 'OpenCode-Prism-2.6.11-windows-x64-setup.exe'
-pwsh -NoProfile -File .\platform\client\native\windows\package.ps1 -Tools $tools -Output $out -ClientVersion 2.6.11 -Channel stable -ReleasePublicKey .\release-public.pem
+$out = Join-Path (Split-Path -Parent (Get-Location).Path) 'OpenCode-Prism-2.6.12-windows-x64-setup.exe'
+pwsh -NoProfile -File .\platform\client\native\windows\package.ps1 -Tools $tools -Output $out -ClientVersion 2.6.12 -Channel stable -ReleasePublicKey .\release-public.pem
 if ($LASTEXITCODE -ne 0) { throw "打包失败，退出码 $LASTEXITCODE" }
 ```
 
 把示例路径换成管理员分发的发布公钥（PEM SPKI，RSA 2048 至 4096 位）。没有公钥时可省略 `-ReleasePublicKey` 做本机试用。这样的安装包能显示版本提示，无法下载安装更新，需要手动换成带公钥的包才能接收后续升级。
 
-`-ClientVersion` 默认 `2.6.11`，与上游桌面和 CLI 版本独立。版本格式为三段十进制数，每段 0 至 65534，同一通道发布新包必须递增。`-Channel` 取 `stable`（默认）或 `beta`。脚本读取 `desktop\opencode-cli.version`，核对 `opencode-cli.exe --version`、仓库根 `package.json` 的版本和 Bun 版本，再编译 `Prism.cs`、`Login.cs`、`Managed.cs`、`WorkspaceUpdate.cs`、`UpdateSession.cs`、`DeviceSession.cs`、`Branding.cs`、`IconFile.cs` 和自动生成的 `Build.cs`，将 WPF 页面 `Login.xaml` 作为资源嵌入 `Prism.exe`。CLI 的版本检查也会写日志，脚本为它单独设置 XDG 目录。直接运行 `package.ps1` 默认会打印并保留 `STAGE=<Tools>\build-<GUID>\stage`，可直接运行该目录的 `Prism.exe` 验证。`files.nsh` 与 `stage` 同级，按构建时的实际清单逐一卸载文件、移除空目录。成功后核对终端的 `OUTPUT` 和 `SHA256`。
+`-ClientVersion` 默认 `2.6.12`，与上游桌面和 CLI 版本独立。版本格式为三段十进制数，每段 0 至 65534，同一通道发布新包必须递增。`-Channel` 取 `stable`（默认）或 `beta`。脚本读取 `desktop\opencode-cli.version`，核对 `opencode-cli.exe --version`、仓库根 `package.json` 的版本和 Bun 版本，再用通用 Rust 模板生成带版本信息、品牌图标、公开配置及更新公钥的启动器。CLI 的版本检查也会写日志，脚本为它单独设置 XDG 目录。直接运行 `package.ps1` 默认会打印并保留 `STAGE=<Tools>\build-<GUID>\stage`，可直接运行该目录的品牌主程序（默认为 `Prism.exe`）验证。`files.nsh` 与 `stage` 同级，按构建时的实际清单逐一卸载文件、移除空目录。成功后核对终端的 `OUTPUT` 和 `SHA256`。
 
-`desktop` 请使用官方解压目录。`preset.ps1` 的 `Get-PrismDesktopFiles` 与 `Get-PrismClientFiles` 分别列出上游运行时和平台源码，包含 `client\oauth.ts`、账号与模型接入、原生启动器和插件。新版安装包不再带本机演示服务。请检查 `stage` 中没有服务端源码、个人账号文件、平台数据库、私钥或构建机上的配置。打包脚本不执行 Windows Authenticode 签名。每次重打包都要重新核对成品哈希。
+`desktop` 请使用整套自编译输出或官方解压目录。`preset.ps1` 的 `Get-PrismDesktopFiles` 与 `Get-PrismClientFiles` 分别列出上游运行时和平台源码，包含 `client\oauth.ts`、账号与模型接入、原生启动器和插件。新版安装包不再带本机演示服务。请检查 `stage` 中没有服务端源码、个人账号文件、平台数据库、私钥或构建机上的配置。打包脚本不执行 Windows Authenticode 签名。每次重打包都要重新核对成品哈希。
 
 先按[平台登录与授权说明](../../../README.md#登录与授权)部署支持授权码和 PKCE 的服务端与控制台，再分发客户端。GitHub 和通用 OAuth 2.0 的应用凭据只在控制台配置。增删或启停快捷登录方式无需重打客户端。浏览器回调使用本机随机端口，无需注册自定义 URI 协议。
 
@@ -68,9 +93,9 @@ $win = '.\platform\client\native\windows'
 - 从 2.6.10 起，已登记安装且带发布公钥的品牌包连接预置站点后，会在进入工作区时检查更新，此后每 5 分钟检查一次。2.6.11 起，左击通知区域图标唤回工作区，右击可查看版本、打开工作区、管理登录设备、检查更新或退出客户端。通用包可在登录页检查。
 - 客户端只接收同一通道的更高版本，先验证清单签名，再从同源地址下载最多 1 GiB 的安装包，核对长度、SHA-256、品牌标识、版本和通道。工作区在后台完成下载与验证后提示「重启更新」。选「稍后」可继续工作，之后从通知区域重新打开提示。
 - 保存工作后点「重启更新」，客户端会再次查询发布状态。若已撤回或暂停分发，则停止安装。若版本或哈希变化，则需重新下载验证和确认。确认仍匹配后，客户端请求工作区正常退出。若工作区未能及时退出，请处理未保存内容后重试。
-- 从 2.6.10 的登录页或工作区发起更新时，已登记安装的客户端使用 `/S /PRISMUPDATE`。安装器核对原目录、安装标记、品牌、通道和版本，最多等待 30 秒让启动器及工作区服务释放文件。安装成功后运行原目录的 `Prism.exe --resume-update`。未登记安装的副本（如直接运行 `stage` 中的程序）仅支持登录页更新，下载后走安装向导。
-- 重启更新时，`UpdateSession.cs` 使用当前 Windows 用户的 DPAPI 保护一次性的会话交接数据，绑定服务源、品牌、通道和目标版本，交接有效期为 10 分钟。新客户端须经服务端验证才能恢复登录，2.6.10 的旧会话仍按原期限到期。已记住设备的客户端使用设备凭据恢复。未记住时正常退出仍会注销，账号配置和历史保留。
-- 新版服务端签发 2 小时的访问令牌。勾选「记住此设备」后，`DeviceSession.cs` 用当前用户的 DPAPI 加密已轮换的刷新凭据和工作区选择，绑定服务地址、品牌与通道。连续 7 天未续期或授权满 30 天需重新登录。退出登录时会清除本机凭据并请求服务端撤销授权。
+- 从 2.6.10 的登录页或工作区发起更新时，已登记安装的客户端使用 `/S /PRISMUPDATE`。安装器核对原目录、安装标记、品牌、通道和版本，最多等待 30 秒让启动器及工作区服务释放文件。安装成功后运行原目录的新版主程序并传入 `--resume-update`。未登记安装的副本（如直接运行 `stage` 中的程序）仅支持登录页更新，下载后走安装向导。
+- 重启更新时，`launcher/src/session.rs` 使用当前 Windows 用户的 DPAPI 保护一次性的会话交接数据，绑定服务源、品牌、通道和目标版本，交接有效期为 10 分钟。新客户端须经服务端验证才能恢复登录，2.6.10 的旧会话仍按原期限到期。已记住设备的客户端使用设备凭据恢复。未记住时正常退出仍会注销，账号配置和历史保留。
+- 新版服务端签发 2 小时的访问令牌。勾选「记住此设备」后，`launcher/src/session.rs` 用当前用户的 DPAPI 加密已轮换的刷新凭据和工作区选择，绑定服务地址、品牌与通道。连续 7 天未续期或授权满 30 天需重新登录。退出登录时会清除本机凭据并请求服务端撤销授权。
 - 2.6.11 工作区任务栏与托盘优先使用后台的独立图标，缺少时回退到登录 Logo 或应用图标。用户已有的固定项可能保留 Windows 缓存图标。上游的「关闭到托盘」若另行启用，可能额外显示原生托盘图标。
 - 通用包保留 `prism-windows-x64-v1/<通道>`。品牌包在安装器 `Comments` 中记录 `prism-windows-x64-v2/<通道>/<品牌标识>`，签名也包含品牌标识。首次从通用包切换到品牌包请手动安装。以后更改同一品牌的名称或图标时保持其标识稳定，更新安装程序时按标识匹配，避免跨品牌覆盖。
 - 安装后，同一品牌的在线配置可修改桌面和开始菜单的受管快捷方式、窗口图标及已安装应用的展示信息。安装程序与 EXE 内嵌图标在下次打包后变化。安装目录、卸载登记键和本地会话目录始终使用稳定标识。升级前请保留上一版安装包和工作区备份。

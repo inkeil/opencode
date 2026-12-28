@@ -10,6 +10,23 @@ CRCCheck force
 !include "WordFunc.nsh"
 
 !include "${STAGE}\..\brand.nsh"
+; Program names are part of the signed payload. Keep the install identity
+; independent of display branding, including for pre-rename build nodes.
+!ifndef MAIN_EXE
+  !define MAIN_EXE "Prism.exe"
+!endif
+!ifndef DESKTOP_EXE
+  !define DESKTOP_EXE "opencode-desktop.exe"
+!endif
+!ifndef DESKTOP_DLL
+  !define DESKTOP_DLL "opencode-desktop.dll"
+!endif
+!ifndef CLI_EXE
+  !define CLI_EXE "opencode-cli.exe"
+!endif
+!ifndef CLI_VERSION
+  !define CLI_VERSION "opencode-cli.version"
+!endif
 !define ARP "Software\Microsoft\Windows\CurrentVersion\Uninstall\OpenCodePrism"
 !define MARKER ".prism-install.ini"
 !define PRODUCT_ID "{D8343118-294F-40EF-B6AD-335959A143F0}"
@@ -39,7 +56,7 @@ VIAddVersionKey /LANG=2052 "LegalCopyright" "${COPYRIGHT}"
 !define MUI_PAGE_CUSTOMFUNCTION_LEAVE DirectoryLeave
 !insertmacro MUI_PAGE_DIRECTORY
 !insertmacro MUI_PAGE_INSTFILES
-!define MUI_FINISHPAGE_RUN "$INSTDIR\Prism.exe"
+!define MUI_FINISHPAGE_RUN "$INSTDIR\${MAIN_EXE}"
 !define MUI_FINISHPAGE_RUN_TEXT "启动 ${APP}"
 !insertmacro MUI_PAGE_FINISH
 
@@ -53,6 +70,10 @@ Var Problem
 Var AppMutex
 Var UpdateMode
 Var LockTries
+Var OldMain
+Var OldStem
+Var Legacy
+Var Fingerprint
 
 Function .onInit
   ${IfNot} ${RunningX64}
@@ -87,13 +108,76 @@ FunctionEnd
 ; processes individually in case one stayed open after the launcher exited.
 !macro CheckExecutable path
   ${If} ${FileExists} "$INSTDIR\${path}"
-    System::Call 'kernel32::CreateFileW(w "$INSTDIR\${path}", i 0x40000000, i 7, p 0, i 3, i 0, p 0) p .r1'
+    StrCpy $9 "$INSTDIR\${path}"
+    System::Call 'kernel32::CreateFileW(w r9, i 0x40000000, i 7, p 0, i 3, i 0, p 0) p .r1'
     StrCmp $1 -1 busy
     System::Call 'kernel32::CloseHandle(p r1)'
   ${EndIf}
 !macroend
 
+!macro CheckDestination old new
+  ${If} "${old}" != "${new}"
+  ${AndIf} ${FileExists} "$INSTDIR\${new}"
+    StrCpy $Problem "目标文件 ${new} 已存在，且不属于当前版本。请先移走此文件后重试。"
+    Return
+  ${EndIf}
+!macroend
+
 !macro SharedFunctions prefix
+; Only read a layout after the ARP directory and product marker match. A
+; registered name is never an arbitrary path. Every child is derived from the
+; same validated stem and checked against the original registration.
+Function ${prefix}ReadLayout
+  StrCpy $Problem "客户端安装文件登记不匹配。请核对安装目录和安装包。"
+  ReadRegStr $OldMain HKCU "${ARP}" "MainExe"
+  ReadINIStr $0 "$INSTDIR\${MARKER}" "Payload" "Layout"
+  ${If} $OldMain == ""
+  ${AndIf} $0 == ""
+    ; Up to 2.6.11 these were the only names installed by setup.nsi.
+    StrCpy $Legacy 1
+    StrCpy $OldMain "Prism.exe"
+    StrCpy $OldStem "opencode"
+  ${Else}
+    StrCmp $0 "1" 0 done
+    StrLen $0 $OldMain
+    IntCmp $0 5 +1 done +1
+    IntCmp $0 128 +1 +1 done
+    StrCpy $9 $OldMain
+    System::Call 'shlwapi::StrPBrkW(w r9, w "\/:*?<>|") p .r0'
+    StrCmp $0 0 0 done
+    StrCmp $OldMain "Uninstall.exe" done
+    StrCpy $OldStem $OldMain -4
+    StrCmp $OldMain "$OldStem.exe" 0 done
+    ReadRegStr $0 HKCU "${ARP}" "DesktopExe"
+    ${If} $OldMain == "Prism.exe"
+    ${AndIf} $0 == "opencode-desktop.exe"
+      StrCpy $OldStem "opencode"
+    ${EndIf}
+    StrCmp $0 "$OldStem-desktop.exe" 0 done
+    ReadRegStr $0 HKCU "${ARP}" "DesktopDll"
+    StrCmp $0 "$OldStem-desktop.dll" 0 done
+    ReadRegStr $0 HKCU "${ARP}" "CliExe"
+    StrCmp $0 "$OldStem-cli.exe" 0 done
+    ReadRegStr $0 HKCU "${ARP}" "CliVersion"
+    StrCmp $0 "$OldStem-cli.version" 0 done
+  ${EndIf}
+  !if "${prefix}" != ""
+    ; A stale copy of the uninstaller has a different embedded files.nsh.
+    StrCmp $OldMain "${MAIN_EXE}" 0 done
+    StrCmp "$OldStem-desktop.exe" "${DESKTOP_EXE}" 0 done
+    ReadRegStr $0 HKCU "${ARP}" "DisplayVersion"
+    StrCmp $0 "${VERSION}" 0 done
+  !else
+    !insertmacro CheckDestination "$OldMain" "${MAIN_EXE}"
+    !insertmacro CheckDestination "desktop\$OldStem-desktop.exe" "desktop\${DESKTOP_EXE}"
+    !insertmacro CheckDestination "desktop\$OldStem-desktop.dll" "desktop\${DESKTOP_DLL}"
+    !insertmacro CheckDestination "desktop\$OldStem-cli.exe" "desktop\${CLI_EXE}"
+    !insertmacro CheckDestination "desktop\$OldStem-cli.version" "desktop\${CLI_VERSION}"
+  !endif
+  StrCpy $Problem ""
+  done:
+FunctionEnd
+
 Function ${prefix}LockApp
   retry:
     System::Call 'kernel32::CreateMutexW(p 0, i 0, w "Local\OpenCodePrismDesktop") p .r0 ?e'
@@ -101,9 +185,24 @@ Function ${prefix}LockApp
     StrCpy $AppMutex $0
     StrCmp $0 0 busy
     StrCmp $1 183 busy
-    !insertmacro CheckExecutable "Prism.exe"
-    !insertmacro CheckExecutable "desktop\opencode-desktop.exe"
-    !insertmacro CheckExecutable "desktop\opencode-cli.exe"
+    ; A different installer may have completed during the retry loop.
+    Call ${prefix}CheckLocation
+    ${If} $Problem != ""
+      System::Call 'kernel32::CloseHandle(p $AppMutex)'
+      Return
+    ${EndIf}
+    ${If} $OldMain != ""
+      !insertmacro CheckExecutable "$OldMain"
+      !insertmacro CheckExecutable "desktop\$OldStem-desktop.exe"
+      !insertmacro CheckExecutable "desktop\$OldStem-desktop.dll"
+      !insertmacro CheckExecutable "desktop\$OldStem-cli.exe"
+      !insertmacro CheckExecutable "desktop\$OldStem-cli.version"
+    ${EndIf}
+    !insertmacro CheckExecutable "${MAIN_EXE}"
+    !insertmacro CheckExecutable "desktop\${DESKTOP_EXE}"
+    !insertmacro CheckExecutable "desktop\${DESKTOP_DLL}"
+    !insertmacro CheckExecutable "desktop\${CLI_EXE}"
+    !insertmacro CheckExecutable "desktop\${CLI_VERSION}"
     !insertmacro CheckExecutable "runtime\bun.exe"
     Return
   busy:
@@ -160,12 +259,18 @@ Function ${prefix}CheckTree
 FunctionEnd
 
 Function ${prefix}CheckLocation
+  StrCpy $OldMain ""
+  StrCpy $OldStem ""
+  StrCpy $Legacy 0
   StrCpy $Problem "请选择有效的安装文件夹，不能直接使用磁盘根目录。"
   ; The NSIS GetFullPathName instruction fails for a fresh, nonexistent directory.
   StrCmp $INSTDIR "" done
   System::Call 'kernel32::GetFullPathNameW(w "$INSTDIR", i ${NSIS_MAX_STRLEN}, w .r0, p 0) i .r1'
   IntCmp $1 0 done done +1
   IntCmp $1 ${NSIS_MAX_STRLEN} done +1 done
+  ; Reserve room for the longest supported payload leaf and folder names.
+  IntOp $2 ${NSIS_MAX_STRLEN} - 200
+  IntCmp $1 $2 +1 +1 done
   StrCpy $INSTDIR $0
   ${GetRoot} "$INSTDIR" $1
   StrCmp $1 "" done
@@ -195,7 +300,9 @@ Function ${prefix}CheckLocation
   !endif
   StrCmp $2 $INSTDIR 0 done
   ReadINIStr $1 "$INSTDIR\${MARKER}" "Install" "Product"
-  StrCmp $1 "${PRODUCT_ID}" check done
+  StrCmp $1 "${PRODUCT_ID}" 0 done
+  Call ${prefix}ReadLayout
+  StrCmp $Problem "" check done
   check:
     StrCpy $Problem ""
     Push "$INSTDIR"
@@ -210,6 +317,7 @@ FunctionEnd
 ; Recheck machine state under the same lock as the file replacement. A second
 ; installer may have completed while we waited for the desktop to close.
 Function CheckUpdateTarget
+  ClearErrors
   ReadRegStr $0 HKCU "${ARP}" "InstallLocation"
   StrCmp $0 $INSTDIR 0 invalid
   ReadINIStr $0 "$INSTDIR\${MARKER}" "Install" "Product"
@@ -220,7 +328,7 @@ Function CheckUpdateTarget
   ReadRegStr $0 HKCU "${ARP}" "Channel"
   StrCmp $0 "${CHANNEL}" 0 invalid
   ReadRegStr $0 HKCU "${ARP}" "DisplayVersion"
-  ${GetFileVersion} "$INSTDIR\Prism.exe" $1
+  ${GetFileVersion} "$INSTDIR\$OldMain" $1
   StrCmp $1 "$0.0" 0 invalid
   ${VersionCompare} "${VERSION}" "$0" $1
   StrCmp $1 1 0 invalid
@@ -241,7 +349,7 @@ Function DirectoryLeave
 FunctionEnd
 
 !macro Preflight prefix
-  Call ${prefix}CheckLocation
+  Call ${prefix}LockApp
   ${If} $Problem != ""
     !if "${prefix}" == ""
       ${If} $UpdateMode == 1
@@ -254,8 +362,93 @@ FunctionEnd
     SetErrorLevel 1
     Abort
   ${EndIf}
-  Call ${prefix}LockApp
   ClearErrors
+!macroend
+
+; Record the file ID, volume, size and last write time. A file the user
+; replaced or edited is left in place on rename. This is an ownership check,
+; not release verification. Only ASCII goes into the legacy INI file; Unicode
+; executable names live in the registry. $9 holds the full path.
+Function IdentifyFile
+  StrCpy $Fingerprint ""
+  System::Call 'kernel32::CreateFileW(w r9, i 0, i 7, p 0, i 3, i 0x200000, p 0) p .r8'
+  StrCmp $8 -1 done
+  ; BY_HANDLE_FILE_INFORMATION consists of 13 DWORDs.
+  System::Alloc 52
+  Pop $0
+  System::Call 'kernel32::GetFileInformationByHandle(p r8, p r0) i .r1'
+  ${If} $1 != 0
+    System::Call '*$0(i, i, i, i, i, i .r1, i .r2, i .r3, i .r4, i .r5, i, i .r6, i .r7)'
+    StrCpy $Fingerprint "$3/$6/$7/$4/$5/$1/$2"
+  ${EndIf}
+  System::Free $0
+  System::Call 'kernel32::CloseHandle(p r8)'
+  done:
+FunctionEnd
+
+; Only 2.6.11 and older lack fingerprints. Their payload has fixed names.
+; Do not treat a document renamed to an exe or version file as a program.
+Function LegacyFile
+  StrCpy $Fingerprint ""
+  ${If} $9 == "$INSTDIR\desktop\opencode-cli.version"
+    FileOpen $0 "$9" r
+    IfErrors done
+    FileSeek $0 0 END $1
+    FileSeek $0 0 SET
+    FileRead $0 $2 32
+    FileClose $0
+    IntCmp $1 32 done +1 done
+    IntCmp $1 5 +1 done +1
+    System::Call 'shlwapi::StrSpnW(w r2, w "0123456789.$\r$\n") i .r3'
+    StrCmp $3 $1 0 done
+  ${Else}
+    ClearErrors
+    ${GetFileVersion} "$9" $0
+    IfErrors done
+    StrCmp $0 "" done
+    ${If} $9 == "$INSTDIR\Prism.exe"
+      ReadRegStr $1 HKCU "${ARP}" "DisplayVersion"
+      StrCmp $0 "$1.0" 0 done
+    ${EndIf}
+  ${EndIf}
+  StrCpy $Fingerprint "legacy"
+  done:
+FunctionEnd
+
+!macro RecordProgram key dir old new
+  ; NTFS may keep the old spelling on overwrite. Apply case-only changes
+  ; before registering the replacement and refreshing its shortcuts.
+  ${If} "${old}" == "${new}"
+    StrCmpS "${old}" "${new}" +2
+    System::Call 'kernel32::MoveFileW(w "$INSTDIR\${dir}${old}", w "$INSTDIR\${dir}${new}") i .r1'
+  ${EndIf}
+  ${If} $OldMain != ""
+  ${AndIf} "${old}" != "${new}"
+  ${AndIf} ${FileExists} "$INSTDIR\${dir}${old}"
+    StrCpy $9 "$INSTDIR\${dir}${old}"
+    ClearErrors
+    ${If} $Legacy == 1
+      Call LegacyFile
+      StrCpy $5 "legacy"
+    ${Else}
+      Call IdentifyFile
+      ReadINIStr $5 "$INSTDIR\${MARKER}" "Payload" "${key}"
+    ${EndIf}
+    ${If} $Fingerprint != ""
+    ${AndIf} $5 == $Fingerprint
+      ; DeleteFileW never expands a wildcard or removes a directory.
+      System::Call 'kernel32::DeleteFileW(w r9) i .r1'
+      ; A held old file must not leave the new install partially registered.
+      StrCmp $1 0 0 +2
+        DetailPrint "旧文件仍被占用，已保留 $9"
+    ${EndIf}
+  ${EndIf}
+  ClearErrors
+  StrCpy $9 "$INSTDIR\${dir}${new}"
+  Call IdentifyFile
+  WriteINIStr "$INSTDIR\${MARKER}" "Payload" "${key}" "$Fingerprint"
+  WriteRegStr HKCU "${ARP}" "${key}" "${new}"
+  IfErrors failed
 !macroend
 
 Section "Install"
@@ -272,6 +465,14 @@ Section "Install"
   IfErrors failed
   SetOutPath "$INSTDIR"
   WriteUninstaller "$INSTDIR\Uninstall.exe"
+  WriteRegStr HKCU "${ARP}" "PreviousMainExe" "$OldMain"
+  WriteINIStr "$INSTDIR\${MARKER}" "Payload" "Layout" "1"
+  IfErrors failed
+  !insertmacro RecordProgram "MainExe" "" "$OldMain" "${MAIN_EXE}"
+  !insertmacro RecordProgram "DesktopExe" "desktop\" "$OldStem-desktop.exe" "${DESKTOP_EXE}"
+  !insertmacro RecordProgram "DesktopDll" "desktop\" "$OldStem-desktop.dll" "${DESKTOP_DLL}"
+  !insertmacro RecordProgram "CliExe" "desktop\" "$OldStem-cli.exe" "${CLI_EXE}"
+  !insertmacro RecordProgram "CliVersion" "desktop\" "$OldStem-cli.version" "${CLI_VERSION}"
   WriteRegStr HKCU "${ARP}" "BrandId" "${BRAND_ID}"
   WriteRegStr HKCU "${ARP}" "DisplayVersion" "${VERSION}"
   WriteRegStr HKCU "${ARP}" "Channel" "${CHANNEL}"
@@ -282,20 +483,21 @@ Section "Install"
   IfErrors failed
   ; The launcher owns the shortcuts, including their names after a brand refresh.
   ; Keep the previous display values until it can check ownership.
-  ExecWait '"$INSTDIR\Prism.exe" --install-links' $0
+  ExecWait '"$INSTDIR\${MAIN_EXE}" --install-links' $0
   IfErrors fallback
   StrCmp $0 0 linksDone
   fallback:
     ClearErrors
     WriteRegStr HKCU "${ARP}" "DisplayName" "${APP}"
-    WriteRegStr HKCU "${ARP}" "DisplayIcon" "$INSTDIR\Prism.exe,0"
+    WriteRegStr HKCU "${ARP}" "DisplayIcon" "$INSTDIR\${MAIN_EXE},0"
     WriteRegStr HKCU "${ARP}" "Publisher" "${VENDOR}"
     IfErrors failed
   linksDone:
+  DeleteRegValue HKCU "${ARP}" "PreviousMainExe"
   System::Call 'kernel32::CloseHandle(p $AppMutex)'
   ${If} $UpdateMode == 1
     ClearErrors
-    Exec '"$INSTDIR\Prism.exe" --resume-update'
+    Exec '"$INSTDIR\${MAIN_EXE}" --resume-update'
     ${If} ${Errors}
       MessageBox MB_OK|MB_ICONEXCLAMATION "更新已完成，但未能重启客户端。请使用原快捷方式重新打开。"
       SetErrorLevel 1
@@ -319,13 +521,13 @@ SectionEnd
 Section "Uninstall"
   !insertmacro Preflight "un."
   SetOutPath "$TEMP"
-  ExecWait '"$INSTDIR\Prism.exe" --uninstall-links' $0
+  ExecWait '"$INSTDIR\${MAIN_EXE}" --uninstall-links' $0
   ClearErrors
   ; Build-time list of exact payload paths and empty directories, bottom up.
   !include "${STAGE}\..\files.nsh"
   ; RMDir intentionally leaves directories containing user files in place.
   ClearErrors
-  IfFileExists "$INSTDIR\Prism.exe" failed
+  IfFileExists "$INSTDIR\${MAIN_EXE}" failed
   Delete "$INSTDIR\${MARKER}"
   Delete "$INSTDIR\Uninstall.exe"
   DeleteRegKey HKCU "${ARP}"
@@ -333,7 +535,7 @@ Section "Uninstall"
   System::Call 'kernel32::CloseHandle(p $AppMutex)'
   Goto done
   failed:
-    MessageBox MB_OK|MB_ICONSTOP "有文件无法移除。请关闭棱镜并检查文件权限，然后重试卸载。" /SD IDOK
+    MessageBox MB_OK|MB_ICONSTOP "有文件无法移除。请关闭 ${APP} 并检查文件权限，然后重试卸载。" /SD IDOK
     SetErrorLevel 1
     Abort
   done:

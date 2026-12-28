@@ -230,7 +230,7 @@ export default function ClientBuild({
   onVersions,
 }) {
   const { call, confirm, toast } = useConsole()
-  const [version, setVersion] = useState("2.6.11")
+  const [version, setVersion] = useState("2.6.12")
   const [channel, setChannel] = useState("stable")
   const [queue, setQueue] = useState(null)
   const [pending, setPending] = useState("")
@@ -383,7 +383,7 @@ export default function ClientBuild({
                   className="font-mono"
                   value={version}
                   maxLength={17}
-                  placeholder="2.6.11"
+                  placeholder="2.6.12"
                   autoComplete="off"
                   onChange={(e) => setVersion(e.target.value.trim())}
                 />
@@ -396,7 +396,7 @@ export default function ClientBuild({
               </Field>
             </div>
             {!valid(version) ? (
-              <Notice tone="amber">请使用三段数字，例如 2.6.11。每段在 0 至 65534 之间，不能有多余的前导零。</Notice>
+              <Notice tone="amber">请使用三段数字，例如 2.6.12。每段在 0 至 65534 之间，不能有多余的前导零。</Notice>
             ) : current && working(current) ? (
               <Notice>
                 此版本正在打包。
@@ -490,7 +490,7 @@ export default function ClientBuild({
             <details>
               <summary className="font-medium">离线环境与签名要求</summary>
               <p className="mt-2">
-                需 Windows x64、.NET Framework 4.8 及 3 GB 可用空间。工具包未附 PowerShell 时，请预装 64 位 PowerShell
+                需 Windows x64 及 3 GB 可用空间。工具包未附 PowerShell 时，请预装 64 位 PowerShell
                 7.2 或更高版本。
               </p>
               <p className="mt-2">

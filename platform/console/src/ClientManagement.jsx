@@ -6,13 +6,29 @@ import { useConsole } from "./context"
 import { Badge, Button, CopyValue, Empty, Field, Notice, Panel, Tabs, date } from "./ui"
 
 const sections = ["品牌设置", "远程策略", "客户端打包", "版本发布"]
-const brandFields = ["name", "subtitle", "accent", "vendor", "copyright"]
+const brandFields = ["name", "subtitle", "accent", "vendor", "copyright", "filePrefix"]
 const switches = [
   ["checkUpdates", "自动检查更新", "关闭后停止向所有客户端分发更新，已安装的版本不受影响。"],
   ["showTemplates", "任务模板", "允许在空白输入框上方显示代码和办公任务。"],
   ["showQuickStart", "新对话快捷操作", "允许显示打开文件夹、最近对话和快捷键入口。"],
   ["colorIcons", "彩色图标", "允许使用彩色项目与任务图标。"],
 ]
+
+function prefixError(value) {
+  if (value === "") return ""
+  if (typeof value !== "string" || !/^[A-Za-z][A-Za-z0-9_-]{0,31}$/.test(value))
+    return "最多 32 个字符，须以英文字母开头，只能包含英文字母、数字、短横线和下划线。"
+  if (/^(?:con|prn|aux|nul|com[0-9]|lpt[0-9])$/i.test(value)) return "不能使用 Windows 设备名。"
+  if (/^(?:uninst|uninstall|setup|bun|update|installer|prism-launcher)$/i.test(value))
+    return "与安装或运行组件冲突，请换一个前缀。"
+  if (
+    /^(?:git|github|gitlab|vscode|idea|ssh|env|codex|claude|agents|package|tsconfig|jsconfig|composer|deno|node_modules|settings|config)$/i.test(
+      value,
+    )
+  )
+    return "不能与常用项目文件或保留目录重名。"
+  return ""
+}
 
 async function readLogo(file) {
   if (file.type !== "image/png" || file.size > 128 * 1024 || file.size < 24)
@@ -78,6 +94,44 @@ function Preview({ image, path, title }) {
   )
 }
 
+function FilePrefix({ value, change }) {
+  const error = prefixError(value)
+  const prefix = value || "opencode"
+  return (
+    <div className="grid min-w-0 gap-1.5">
+      <Field label="文件名前缀" hint="可选，最多 32 个字符。以英文字母开头，可包含英文字母、数字、短横线和下划线。">
+        <input
+          value={value}
+          onChange={(e) => change("filePrefix", e.target.value)}
+          maxLength={32}
+          placeholder="例如 TeamDesk"
+          spellCheck={false}
+          aria-invalid={!!error}
+          aria-describedby="brand-files-preview"
+        />
+      </Field>
+      <div id="brand-files-preview" aria-live="polite" className="text-xs leading-relaxed wrap-anywhere text-slate-600">
+        {error ? (
+          <span className="text-red-700">{error}</span>
+        ) : (
+          <>
+            <p>
+              程序文件　<code>{value || "Prism"}.exe</code>、<code>{prefix}-desktop.exe</code>、
+              <code>{prefix}-cli.exe</code>
+            </p>
+            <p>
+              项目配置　<code>{prefix}.json</code>、<code>{prefix}.jsonc</code>、<code>.{prefix}/</code>
+            </p>
+          </>
+        )}
+      </div>
+      <p className="text-xs leading-relaxed text-slate-500">
+        留空沿用默认名称。修改后需重新打包并安装客户端。始终兼容 opencode 配置，不会自动重命名已有文件。
+      </p>
+    </div>
+  )
+}
+
 function BrandEditor({ brand, logo, icon, hasIcon, change, selectImage }) {
   const accent = /^#[0-9a-f]{6}$/i.test(brand.accent) ? brand.accent : "#335cff"
   const logoUrl = logo?.url ?? brand.logoUrl
@@ -85,12 +139,13 @@ function BrandEditor({ brand, logo, icon, hasIcon, change, selectImage }) {
     <Panel title="平台品牌" description="登录、桌面授权和控制台使用同一品牌。更改展示名称不会移动账号和历史记录。">
       <div className="grid items-start gap-6 border-t border-slate-100 p-5 xl:grid-cols-[1fr_320px]">
         <div className="grid min-w-0 gap-4">
-          <Field label="应用名称" hint="最多 36 个字符，同时用作 Windows 快捷方式名称。">
+          <Field label="应用名称" hint="支持中文，最多 36 个字符，同时用作 Windows 快捷方式名称。">
             <input value={brand.name} onChange={(e) => change("name", e.target.value)} required maxLength={36} />
           </Field>
           <Field label="副标题" hint="最多 90 个字符">
             <input value={brand.subtitle} onChange={(e) => change("subtitle", e.target.value)} maxLength={90} />
           </Field>
+          <FilePrefix value={brand.filePrefix} change={change} />
           <Field label="厂商名称" hint="可选，显示在 Windows 安装信息中。">
             <input value={brand.vendor} onChange={(e) => change("vendor", e.target.value)} maxLength={64} />
           </Field>
@@ -286,12 +341,12 @@ export default function ClientManagement() {
     !!snapshot &&
     (!!logo ||
       !!icon ||
-      brandFields.some((k) => brand[k] !== snapshot.brand[k]) ||
+      brandFields.some((k) => brand[k] !== (snapshot.brand[k] ?? "")) ||
       Object.keys(packaging).some((k) => packaging[k] !== snapshot.packaging[k]) ||
       Object.keys(config).some((k) => config[k] !== snapshot.config[k]))
 
   function restore(data) {
-    setBrand(data.brand)
+    setBrand({ filePrefix: "", ...data.brand })
     setConfig(data.config)
     setPackaging(data.packaging)
     setLogo(null)
@@ -377,6 +432,12 @@ export default function ClientManagement() {
     if (/[$!"]/.test(brand.vendor + brand.copyright)) {
       setSection(sections[0])
       setError('厂商名称和版权信息不能包含 $ ! " 字符。')
+      return
+    }
+    const invalid = prefixError(brand.filePrefix)
+    if (invalid) {
+      setSection(sections[0])
+      setError("文件名前缀" + invalid)
       return
     }
     const raw = packaging.origin.trim()

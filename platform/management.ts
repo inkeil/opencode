@@ -23,6 +23,7 @@ const defaults = {
   brand: {
     id: "default",
     name: "OpenCode Prism",
+    filePrefix: "",
     subtitle: "智能体工作台",
     accent: "#335cff",
     vendor: "",
@@ -47,6 +48,22 @@ function field(value: unknown, max: number, empty = false) {
   )
     fail(400, "请检查文字内容及长度")
   return value.trim()
+}
+
+export function brandPrefix(value: unknown) {
+  if (value === "") return ""
+  if (typeof value !== "string" || !/^[A-Za-z][A-Za-z0-9_-]{0,31}$/.test(value))
+    fail(400, "文件名前缀最多 32 个字符，须以英文字母开头，只能包含英文字母、数字、短横线和下划线")
+  if (/^(?:con|prn|aux|nul|com[0-9]|lpt[0-9])$/i.test(value)) fail(400, "文件名前缀不能使用 Windows 设备名")
+  if (/^(?:uninst|uninstall|setup|bun|update|installer|prism-launcher)$/i.test(value))
+    fail(400, "文件名前缀与安装或运行组件冲突，请换一个前缀")
+  if (
+    /^(?:git|github|gitlab|vscode|idea|ssh|env|codex|claude|agents|package|tsconfig|jsconfig|composer|deno|node_modules|settings|config)$/i.test(
+      value,
+    )
+  )
+    fail(400, "文件名前缀不能与常用项目文件或保留目录重名")
+  return value
 }
 
 function image(value: unknown) {
@@ -96,7 +113,11 @@ export async function settings(origin = "") {
   const [entry] = await rows<Setting>(
     "select d.revision,d.brand,d.config,d.logo,w.config packaging,w.logo icon from client_settings d left join client_settings w on w.slot='windows' where d.slot='desktop'",
   )
-  const brand: typeof defaults.brand = { ...defaults.brand, ...JSON.parse(entry?.brand || "{}") }
+  const stored = JSON.parse(entry?.brand || "{}")
+  const brand = { ...defaults.brand }
+  for (const key of Object.keys(brand) as (keyof typeof brand)[]) {
+    if (typeof stored?.[key] === "string") brand[key] = stored[key]
+  }
   const config: typeof defaults.config = { ...defaults.config, ...JSON.parse(entry?.config || "{}") }
   const logo = entry?.logo || ""
   const icon = entry?.icon || ""
@@ -139,6 +160,7 @@ async function save(input: Input, actor: Actor, origin: string) {
   const brand = {
     id: prev.brand.id === "default" ? crypto.randomUUID() : prev.brand.id,
     name: field(b.name, 36),
+    filePrefix: brandPrefix(b.filePrefix === undefined ? prev.brand.filePrefix : b.filePrefix),
     subtitle: field(b.subtitle, 90, true),
     accent: b.accent,
     vendor: field(b.vendor ?? prev.brand.vendor, 64, true),
