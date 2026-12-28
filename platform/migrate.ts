@@ -41,6 +41,7 @@ const keys: Record<Table, string> = {
   client_settings: "slot",
   client_releases: "channel,version",
   client_builds: "id",
+  client_build_logs: "job,step",
   client_passes: "id",
   keys: "id",
   providers: "name",
@@ -69,7 +70,9 @@ async function columns(db: Backend, table: Table) {
 async function scan(db: Backend, table: Table, fields: string[], target?: Backend) {
   const order = keys[table]
     .split(",")
-    .map((x) => (db.local || (table !== "login_providers" && ["id", "space"].includes(x)) ? x : x + ' collate "C"'))
+    .map((x) =>
+      db.local || (table !== "login_providers" && ["id", "space", "step"].includes(x)) ? x : x + ' collate "C"',
+    )
     .join(",")
   const hash = createHash("sha256")
   let count = 0
@@ -154,6 +157,7 @@ export async function transfer(source: Backend, target: Backend, backup: boolean
             "client_settings",
             "client_releases",
             "client_builds",
+            "client_build_logs",
           ].includes(table) &&
           !origin.length
         )

@@ -1,5 +1,15 @@
-import { useEffect, useState } from "react"
-import { ArrowRight, Download, FileJson, LoaderCircle, Monitor, Package, RefreshCw } from "lucide-react"
+import { useEffect, useRef, useState } from "react"
+import {
+  ArrowRight,
+  Box,
+  ChevronDown,
+  Download,
+  FileJson,
+  LoaderCircle,
+  Monitor,
+  Package,
+  RefreshCw,
+} from "lucide-react"
 import { BrandIcon } from "./Brand"
 import { useConsole } from "./context"
 import { Badge, Button, CopyValue, Empty, Field, Notice, Panel, date } from "./ui"
@@ -27,9 +37,112 @@ function savePreset(preset) {
   setTimeout(() => URL.revokeObjectURL(link.href), 30000)
 }
 
-function BuildRow({ row, disabled, retry, cancel, onVersions }) {
+function nodeLabel(id) {
+  return id === "legacy" ? "旧版节点" : id.slice(0, 8)
+}
+
+function Nodes({ nodes, builds, stale }) {
+  if (!nodes?.length) return null
+  // Heartbeats change the server's list order. Keep active nodes visible and avoid jumping on refresh.
+  const sorted = [...nodes].sort(
+    (a, b) => Number(b.online) - Number(a.online) || Number(!!b.jobId) - Number(!!a.jobId) || a.id.localeCompare(b.id),
+  )
   return (
-    <div className="space-y-2 border-t border-slate-100 px-5 py-4">
+    <ul
+      aria-label="构建节点"
+      className="max-h-44 divide-y divide-slate-200 overflow-y-auto rounded-lg bg-slate-50 px-3"
+    >
+      {sorted.map((node) => {
+        const job = builds.find((row) => row.id === node.jobId)
+        const Icon = node.kind === "docker" ? Box : Monitor
+        return (
+          <li key={node.id} className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 py-2">
+            <div>
+              <div className="flex flex-wrap items-center gap-1.5 font-medium text-slate-800">
+                <Icon size={15} /> {node.kind === "docker" ? "Docker" : "Windows"}
+                <code className="text-xs text-slate-500" title={node.id}>
+                  {nodeLabel(node.id)}
+                </code>
+              </div>
+              <div className="mt-0.5 text-xs text-slate-500">最近心跳 {date(node.lastSeen)}</div>
+            </div>
+            <Badge tone={stale || !node.online ? "gray" : node.jobId ? "blue" : "green"}>
+              {stale
+                ? "状态未知"
+                : !node.online
+                  ? "离线"
+                  : job
+                    ? channels[job.channel] + " " + job.version + " 构建中"
+                    : node.jobId
+                      ? "忙碌"
+                      : "空闲"}
+            </Badge>
+          </li>
+        )
+      })}
+    </ul>
+  )
+}
+
+function BuildLog({ row }) {
+  const [open, setOpen] = useState(working(row))
+  const list = useRef(null)
+  const follow = useRef(true)
+  useEffect(() => {
+    if (open && follow.current) list.current.scrollTop = list.current.scrollHeight
+  }, [open, row.logs.length])
+  return (
+    <div>
+      <button
+        className="inline-flex items-center gap-1 py-1 text-[13px] font-medium text-accent-text hover:underline"
+        type="button"
+        aria-expanded={open}
+        aria-controls={"log-" + row.id}
+        onClick={() => {
+          follow.current = true
+          setOpen(!open)
+        }}
+      >
+        <ChevronDown size={15} className={open ? "" : "-rotate-90"} />
+        打包日志 <span className="text-xs text-slate-500">{row.logs.length} 条</span>
+      </button>
+      <ol
+        hidden={!open}
+        ref={list}
+        id={"log-" + row.id}
+        aria-label={row.version + " 打包日志"}
+        tabIndex={0}
+        className="mt-1 max-h-56 space-y-1.5 overflow-y-auto rounded-lg bg-slate-50 px-3 py-3 text-[13px] leading-5 text-slate-700"
+        onScroll={(e) => {
+          const el = e.currentTarget
+          follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 12
+        }}
+      >
+        {open &&
+          row.logs.map((entry, i) => (
+            <li key={i} className="flex items-baseline gap-3">
+              <time className="shrink-0 font-mono text-xs text-slate-500" title={date(entry.time)}>
+                {new Date(entry.time).toLocaleTimeString("zh-CN", { hour12: false })}
+              </time>
+              <span
+                className={
+                  "min-w-0 wrap-anywhere " +
+                  (entry.level === "error" ? "text-red-700" : entry.level === "warn" ? "text-amber-800" : "")
+                }
+              >
+                {entry.level === "error" ? "错误 · " : entry.level === "warn" ? "提醒 · " : ""}
+                {entry.message}
+              </span>
+            </li>
+          ))}
+      </ol>
+    </div>
+  )
+}
+
+function BuildRow({ row, disconnected, stale, disabled, retry, cancel, onVersions }) {
+  return (
+    <article className="space-y-2 border-t border-slate-100 px-5 py-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="grid min-w-0 gap-1.5">
           <div className="flex flex-wrap items-center gap-2">
@@ -38,13 +151,15 @@ function BuildRow({ row, disabled, retry, cancel, onVersions }) {
             </span>
             <Badge>{channels[row.channel]}</Badge>
             <Badge tone={tones[row.state]}>
-              {working(row) && <LoaderCircle size={13} className="animate-spin" />} {row.state}
+              {working(row) && !disconnected && !stale && <LoaderCircle size={13} className="animate-spin" />}{" "}
+              {row.state}
             </Badge>
           </div>
           <p className="text-xs text-slate-500">
             {date(row.created)} 提交
             {row.updated > row.created && " · " + date(row.updated) + " 更新"}
             {row.size > 0 && " · " + (row.size / 1048576).toFixed(1) + " MiB"}
+            {row.nodeId && <span title={row.nodeId}> · 节点 {nodeLabel(row.nodeId)}</span>}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -70,11 +185,23 @@ function BuildRow({ row, disabled, retry, cancel, onVersions }) {
           )}
         </div>
       </div>
-      {row.detail && (
-        <p className={"text-[13px] wrap-anywhere " + (row.state === "失败" ? "text-red-700" : "text-slate-600")}>
+      <div className="flex items-center justify-between gap-2 text-[13px]" role="status">
+        <span className={"wrap-anywhere " + (row.state === "失败" ? "text-red-700" : "text-slate-600")}>
+          {stale && working(row) && "上次状态 · "}
           {row.detail}
-        </p>
+        </span>
+        {row.progress != null && (working(row) || row.logs?.length > 0) && (
+          <span className="shrink-0 font-medium text-slate-700">
+            {!working(row) && row.state !== "已完成" ? "停止于 " : "总进度 "}
+            {row.progress}%
+          </span>
+        )}
+      </div>
+      {working(row) && row.progress != null && (
+        <progress className="block" value={row.progress} max="100" aria-label={row.version + " 打包进度"} />
       )}
+      {disconnected && <Notice tone="amber">构建节点已离线。正在等待节点重新连接，超时后可重试。</Notice>}
+      {row.logs?.length > 0 && <BuildLog row={row} />}
       {row.state === "已完成" && !row.available && (
         <Notice tone="amber">安装包暂不可用，请核对版本目录中的文件和验签公钥。</Notice>
       )}
@@ -86,7 +213,7 @@ function BuildRow({ row, disabled, retry, cancel, onVersions }) {
           </div>
         </details>
       )}
-    </div>
+    </article>
   )
 }
 
@@ -110,13 +237,19 @@ export default function ClientBuild({
   const [error, setError] = useState("")
   const [offline, setOffline] = useState("")
   const [refresh, setRefresh] = useState(0)
+  const records = useRef(null)
   const locked = !!pending || busy
   const unsaved = initial || dirty
   const ready = queue?.online && queue.signing && !offline
   const builds = queue?.builds || []
-  const reserved = [...snapshot.releases, ...builds.filter((row) => working(row) || row.state === "已完成")]
+  const reserved = [...builds.filter((row) => working(row) || row.state === "已完成"), ...snapshot.releases]
   const taken = (v, c) => reserved.some((row) => row.channel === c && row.version === v)
   const current = reserved.find((row) => row.channel === channel && row.version === version)
+  const latest = reserved
+    .filter((row) => row.channel === channel)
+    .map((row) => row.version)
+    .sort((a, b) => b.localeCompare(a, "en", { numeric: true }))[0]
+  const nextVersion = latest?.replace(/\d+$/, (patch) => String(Number(patch) + 1))
   const unavailable = !valid(version) || !!current
   const brand = snapshot.brand
 
@@ -133,7 +266,7 @@ export default function ClientBuild({
         if (signal.aborted) return
         setQueue(next)
         setOffline("")
-        timer = setTimeout(poll, next.builds.some(working) ? 4000 : 15000)
+        timer = setTimeout(poll, next.builds.some(working) ? 2500 : 15000)
       } catch (err) {
         if (signal.aborted) return
         setOffline("打包记录暂未更新。" + err.message)
@@ -162,6 +295,7 @@ export default function ClientBuild({
       const result = await call(action, data)
       if (action === "导出打包配置") savePreset(result)
       else setQueue(result)
+      if (action === "创建打包任务") records.current?.scrollIntoView({ block: "start" })
       toast(success)
     } catch (err) {
       setError(err.message)
@@ -264,7 +398,12 @@ export default function ClientBuild({
             {!valid(version) ? (
               <Notice tone="amber">请使用三段数字，例如 2.6.9。每段在 0 至 65534 之间，不能有多余的前导零。</Notice>
             ) : current && working(current) ? (
-              <Notice>此版本正在打包，可在下方「打包记录」中查看进度或取消任务。</Notice>
+              <Notice>
+                此版本正在打包。
+                <button className="underline" type="button" onClick={() => records.current?.scrollIntoView()}>
+                  查看进度和日志
+                </button>
+              </Notice>
             ) : current?.state === "已完成" && current.available ? (
               <Notice tone="green">安装包已就绪，请在下方「打包记录」中下载。再次打包需递增版本号。</Notice>
             ) : current ? (
@@ -273,6 +412,11 @@ export default function ClientBuild({
               <p className="text-xs leading-relaxed text-slate-500">
                 客户端仅接收同一通道的更高版本。版本号和通道仅用于本次打包。
               </p>
+            )}
+            {current && nextVersion && valid(nextVersion) && (
+              <Button variant="link" size="sm" disabled={locked} onClick={() => setVersion(nextVersion)}>
+                改用 {nextVersion} <ArrowRight size={14} />
+              </Button>
             )}
             <div className="flex items-center gap-3 rounded-lg bg-slate-50 px-3 py-2.5">
               <BrandIcon logoUrl={brand.iconUrl || brand.logoUrl} />
@@ -305,26 +449,30 @@ export default function ClientBuild({
           }
         >
           <div className="space-y-3 px-5 pb-5 text-[13px] leading-relaxed text-slate-600">
-            <p>Windows 构建节点将生成安装包并签名。完成后可下载安装包，核对无误后在「版本发布」中发布。</p>
-            {queue && (!queue.signing || !queue.online) && (
+            <Nodes nodes={queue?.nodes} builds={builds} stale={!!offline} />
+            <p>节点会自动领取任务并签名。安装包通过校验后，可下载测试并前往「版本发布」审批。</p>
+            {!offline && queue && (!queue.signing || !queue.online) && (
               <details className="space-y-2 rounded-lg bg-amber-50 px-3 py-2 text-amber-900">
                 <summary className="font-medium">如何启用在线打包</summary>
-                {!queue.signing && (
-                  <p>
-                    请将发布公钥放在服务端数据库路径加 <code>.release.pub</code> 的文件中。私钥只留在构建机。
-                  </p>
-                )}
-                {!queue.online && (
-                  <p>
-                    请按部署说明配置节点令牌，使用 <code>worker.ps1</code> 启动 Windows 构建节点。
-                  </p>
-                )}
+                <p>
+                  首次部署会联网准备工具。在源码的 <code>platform/deploy</code> 目录执行对应命令，即可启动网关和 Docker
+                  构建节点。
+                </p>
+                <p>
+                  Windows <code>.\prism.cmd builder</code>
+                  <br />
+                  Linux <code>sh prism.sh builder</code>
+                </p>
+                <p>
+                  单独部署 Windows 节点时，先配置发布公钥和节点令牌，再运行 <code>worker.ps1</code>
+                  。私钥只留在构建节点。
+                </p>
                 <p>
                   详细步骤见 <code>platform/CLIENT_MANAGEMENT.md</code>。
                 </p>
               </details>
             )}
-            {queue && !queue.signing && <p className="text-amber-800">服务端尚未加载发布公钥。</p>}
+            {!offline && queue && !queue.signing && <p className="text-amber-800">服务端尚未加载发布公钥。</p>}
             <Button disabled={locked || unsaved || unavailable || !ready} onClick={() => build(version, channel)}>
               <Package size={16} /> {pending === "创建打包任务" ? "正在提交…" : "一键打包"}
             </Button>
@@ -374,8 +522,10 @@ export default function ClientBuild({
         </Panel>
       </div>
       <Panel
+        ref={records}
+        className="scroll-mt-4"
         title="打包记录"
-        description="显示最近 50 条在线打包任务。离开此页面不会中断构建。"
+        description="显示最近 50 条任务。进度按构建阶段估算，上传时按已接收的字节更新。关闭页面不影响打包。"
         actions={
           <Button variant="secondary" size="sm" disabled={locked} onClick={() => setRefresh((n) => n + 1)}>
             <RefreshCw size={14} /> 刷新记录
@@ -390,11 +540,18 @@ export default function ClientBuild({
         {queue && !builds.length && (
           <Empty title="暂无打包记录" description="提交任务后，进度和下载入口会在这里显示。" />
         )}
-        <div aria-live="polite">
+        <div>
           {builds.map((row) => (
             <BuildRow
               key={row.id}
               row={row}
+              stale={!!offline}
+              disconnected={
+                !offline &&
+                row.state === "构建中" &&
+                !!row.nodeId &&
+                !queue?.nodes?.some((node) => node.id === row.nodeId && node.online)
+              }
               disabled={locked}
               cancel={cancel}
               onVersions={onVersions}

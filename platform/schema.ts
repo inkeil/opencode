@@ -28,6 +28,11 @@ create table if not exists client_builds(
  preset text not null, lease text not null default '', sha256 text not null default '', size integer not null default 0
 );
 create unique index if not exists build_versions on client_builds(channel,version) where state in ('排队中','构建中','已完成');
+create table if not exists client_build_logs(
+ job text not null references client_builds(id) on delete cascade, step integer not null,
+ node text not null, time integer not null, level text not null, message text not null,
+ primary key(job,step)
+);
 create table if not exists spaces(id integer primary key,name text unique,budget integer default 0,balance integer default 0 check(balance between 0 and 9000000000000),plan text,expires integer default 0,quota integer default 0,used integer default 0 check(used between 0 and quota),status text not null default '正常');
 create table if not exists members(space integer references spaces,email text references users,role text,budget integer default 0,primary key(space,email));
 create table if not exists removed_budgets(space integer references spaces,email text references users,budget integer not null,primary key(space,email));
@@ -67,6 +72,7 @@ export const tables = [
   "client_settings",
   "client_releases",
   "client_builds",
+  "client_build_logs",
   "client_passes",
   "keys",
   "providers",

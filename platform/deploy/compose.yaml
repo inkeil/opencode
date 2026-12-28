@@ -60,7 +60,55 @@ services:
       timeout: 4s
       retries: 20
 
+  builder-init:
+    image: ${COMPOSE_PROJECT_NAME:-prism-local}-builder:local
+    profiles: [builder]
+    command: ["deploy/builder.ts"]
+    network_mode: none
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    volumes:
+      - data:/data
+      - ${PRISM_BUILDER_KEYS:-builder_keys}:/keys${PRISM_BUILDER_KEYS:+:ro}
+
+  builder:
+    image: ${COMPOSE_PROJECT_NAME:-prism-local}-builder:local
+    profiles: [builder]
+    build:
+      context: ../..
+      dockerfile: platform/deploy/Builder.Dockerfile
+    depends_on:
+      server: { condition: service_healthy }
+    environment:
+      PRISM_NODE_SLOT: ${PRISM_NODE_SLOT:-${COMPOSE_PROJECT_NAME:-prism-local}-builder}
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    volumes:
+      - ${PRISM_BUILDER_KEYS:-builder_keys}:/keys:ro
+    command:
+      - client/native/windows/worker.ts
+      - --origin
+      - http://server:8787
+      - --client
+      - ${PRISM_PUBLIC_ORIGIN:-http://127.0.0.1:${PRISM_PORT:-8787}}
+      - --private
+      - /keys/release-private.pem
+      - --token
+      - /keys/platform.sqlite.worker.token
+      - --tools
+      - /opt/tools
+      - --work
+      - /tmp
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "bun", "--no-env-file", "-e", "if (!(Date.now()-Number(await Bun.file('/tmp/prism-heartbeat').text())<60000)) process.exit(1)"]
+      interval: 10s
+      timeout: 5s
+      start_period: 10s
+      retries: 3
+
 volumes:
+  builder_keys:
   data:
   pg_config:
   pg_data:

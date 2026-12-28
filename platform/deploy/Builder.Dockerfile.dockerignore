@@ -1,0 +1,25 @@
+# This context is the checkout root. Never include local toolkits, builds or secrets.
+**
+!package.json
+!packages/desktop/apps/desktop/assets/icon-dev/icon.ico
+!platform/release.ts
+!platform/client/account.ts
+!platform/client/oauth.ts
+!platform/client/opencode.ts
+!platform/client/office/index.js
+!platform/client/variants/index.js
+!platform/client/native/main.ts
+!platform/client/native/layout.ts
+!platform/client/native/rune/init.js
+!platform/client/native/rune/layout.js
+!platform/client/native/rune/plugin.toml
+!platform/client/native/windows/Prism.cs
+!platform/client/native/windows/Managed.cs
+!platform/client/native/windows/Branding.cs
+!platform/client/native/windows/Login.cs
+!platform/client/native/windows/Login.xaml
+!platform/client/native/windows/IconFile.cs
+!platform/client/native/windows/setup.nsi
+!platform/client/native/windows/worker.ts
+!platform/client/native/windows/docker-package.ts
+!platform/deploy/builder.ts

@@ -9,20 +9,20 @@ manage() { tool deploy/manage.ts "$@"; }
 start() { dc up -d --no-build --wait --wait-timeout 100 server; }
 
 case "$mode" in
-  start|sqlite|postgres|backup|status) ;;
-  stop) dc --profile postgres stop; exit 0 ;;
-  *) echo '用法  sh prism.sh [start|postgres|sqlite|backup|status|stop]' >&2; exit 2 ;;
+  start|builder|sqlite|postgres|backup|status) ;;
+  stop) dc --profile postgres --profile builder stop; exit 0 ;;
+  *) echo '用法  sh prism.sh [start|builder|postgres|sqlite|backup|status|stop]' >&2; exit 2 ;;
 esac
 
-dc build server
-if [ "$mode" = start ] || [ "$mode" = postgres ] || [ "$mode" = sqlite ]; then
+if [ "$mode" = builder ]; then dc build server builder; else dc build server; fi
+if [ "$mode" = builder ] || [ "$mode" = start ] || [ "$mode" = postgres ] || [ "$mode" = sqlite ]; then
   manage init
 fi
 engine=$(manage status)
 case "$engine" in sqlite|postgres) ;; *) echo '无法确认当前数据库。' >&2; exit 1 ;; esac
 if [ "$mode" = status ]; then
   echo "当前数据库为 $engine"
-  dc --profile postgres ps -a
+  dc --profile postgres --profile builder ps -a
   exit 0
 fi
 if [ "$engine" = postgres ] || [ "$mode" = postgres ]; then
@@ -37,7 +37,8 @@ resume() {
   exit 1
 }
 backup=''
-if [ "$mode" != start ] && [ "$mode" != "$engine" ]; then
+if [ "$mode" = builder ]; then dc run --rm --no-deps -T builder-init; fi
+if [ "$mode" != start ] && [ "$mode" != builder ] && [ "$mode" != "$engine" ]; then
   trap resume EXIT
   dc stop server
   if [ "$mode" = backup ]; then
@@ -51,6 +52,7 @@ if [ "$mode" != start ] && [ "$mode" != "$engine" ]; then
 fi
 start
 if [ "$engine" = sqlite ]; then dc --profile postgres stop postgres; fi
+if [ "$mode" = builder ]; then dc up -d --no-build --wait --wait-timeout 100 builder; fi
 site="$(dc exec -T server printenv PLATFORM_ORIGIN)"
 echo "服务已就绪  $site  ($engine)"
 if [ -n "$backup" ]; then

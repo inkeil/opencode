@@ -27,8 +27,85 @@ const prefix = "select id,name,version,channel,state,created,updated,detail,sha2
 const part = (id: string) => join(root, ".build-" + id + ".part")
 const manifest = (job: Pick<Job, "channel" | "version">) => job.channel + "-" + job.version + ".json"
 const dataUrl = (png: string) => (png ? "data:image/png;base64," + png : "")
-let lastSeen = 0
-const online = () => Date.now() - lastSeen < 60_000
+type Worker = { id: string; kind: "docker" | "windows" }
+type Event = {
+  job: string
+  step: number
+  node: string
+  time: number
+  message: string
+  level: "info" | "warn" | "error"
+}
+const workers = new Map<string, Worker & { lastSeen: number; jobId: string }>()
+function nodes() {
+  const now = Date.now()
+  return Array.from(workers.values(), (node) => ({ ...node, online: now - node.lastSeen < 60_000 }))
+}
+
+function seen(node: Worker, jobId: string) {
+  workers.delete(node.id)
+  if (workers.size >= 64) workers.delete(workers.keys().next().value!)
+  workers.set(node.id, { ...node, lastSeen: Date.now(), jobId })
+}
+
+// The worker can only report stage codes. Compiler output, paths and environment values stay on the worker.
+const stages = new Map<string, [number, string, string]>([
+  ["prepare", [3, "正在准备构建目录", "准备失败，请检查构建目录权限和剩余空间"]],
+  ["validate", [7, "正在检查工具和运行时版本", "环境检查失败，请核对工具包与运行时版本"]],
+  ["brand", [14, "正在生成品牌配置和图标", "品牌资源生成失败，请检查品牌名称和 PNG 图标"]],
+  ["compile", [22, "正在编译 Windows 启动器", "启动器编译失败，请检查编译器和框架依赖"]],
+  ["stage", [38, "正在整理客户端文件", "整理文件失败，请检查运行时文件和剩余空间"]],
+  ["package", [50, "正在压缩并生成安装包", "打包失败，请检查 NSIS 和剩余空间"]],
+  ["sign", [72, "正在签署发布清单", "签名失败，请检查节点签名私钥和读取权限"]],
+  ["verify", [78, "节点正在校验签名与安装包", "节点校验失败，请检查签名、公钥和安装包版本"]],
+])
+
+// Each step is recorded once. The fixed stages and 19 upload milestones bound history to 31 entries per build.
+async function record(job: string, step: number, message: string, level: Event["level"] = "info", node = "") {
+  await run(
+    "insert into client_build_logs(job,step,node,time,level,message) values(?,?,?,?,?,?) on conflict(job,step) do nothing",
+    job,
+    step,
+    node,
+    Date.now(),
+    level,
+    message,
+  )
+}
+
+async function advance(id: string, step: number, message: string) {
+  await transaction(async () => {
+    const result = await run(
+      "update client_builds set updated=?,detail=? where id=? and state='构建中' and not exists (select 1 from client_build_logs where job=? and step>?)",
+      Date.now(),
+      message,
+      id,
+      id,
+      step,
+    )
+    if (!result.changes) fail(409, "任务已结束或已进入下一阶段")
+    await record(id, step, message)
+  })
+}
+
+async function history() {
+  const jobs = await rows<Job>(prefix + "order by created desc,id desc limit 50")
+  if (!jobs.length) return []
+  const events = await rows<Event>(
+    "select job,step,node,time,level,message from client_build_logs where job in (" +
+      jobs.map(() => "?").join(",") +
+      ") order by step",
+    ...jobs.map((job) => job.id),
+  )
+  const grouped = Map.groupBy(events, (event) => event.job)
+  return jobs.map((job) => {
+    const list = grouped.get(job.id) || []
+    const nodeId = list.find((event) => event.node)?.node || ""
+    const progress = job.state === "已完成" ? 100 : list.findLast((event) => event.step < 100)?.step || 0
+    const logs = list.map(({ time, message, level }) => ({ time, message, level }))
+    return { ...job, nodeId, progress, logs }
+  })
+}
 
 async function preset(input: Record<string, unknown>, origin: string) {
   const { version, channel } = input
@@ -65,21 +142,29 @@ async function preset(input: Record<string, unknown>, origin: string) {
 }
 
 async function clean(id: string) {
+  for (const node of workers.values()) if (node.jobId === id) node.jobId = ""
   await unlink(part(id)).catch(() => {})
+}
+
+async function failed(id: string, detail: string, deadline = Number.MAX_SAFE_INTEGER) {
+  const changed = await transaction(async () => {
+    const result = await run(
+      "update client_builds set state='失败',detail=?,updated=?,lease='',preset='' where id=? and state='构建中' and updated<?",
+      detail,
+      Date.now(),
+      id,
+      deadline,
+    )
+    if (result.changes) await record(id, 100, detail, "error")
+    return result.changes
+  })
+  if (changed) await clean(id)
 }
 
 async function expire() {
   const deadline = Date.now() - 180_000
   const stale = await rows<{ id: string }>("select id from client_builds where state='构建中' and updated<?", deadline)
-  for (const { id } of stale) {
-    const result = await run(
-      "update client_builds set state='失败',detail='构建节点超时，请检查节点后重新打包',updated=?,lease='',preset='' where id=? and state='构建中' and updated<?",
-      Date.now(),
-      id,
-      deadline,
-    )
-    if (result.changes) await clean(id)
-  }
+  for (const { id } of stale) await failed(id, "构建节点超时，请检查节点后重新打包", deadline)
 }
 
 async function output(job: Job) {
@@ -111,15 +196,16 @@ export async function buildAction(
     return config
   }
   if (action === "创建打包任务") {
-    if (!online() || !(await trustedKey())) fail(409, "请先连接 Windows 构建节点并配置签名公钥")
+    if (!nodes().some((node) => node.online) || !(await trustedKey())) fail(409, "请先连接构建节点并配置签名公钥")
     await transaction(async () => {
       if (!(await current()).root) fail(403, "需要平台管理员权限")
       const config = await preset(input, origin)
       const { version, channel } = config
       const now = Date.now()
+      const id = crypto.randomUUID()
       await run(
-        "insert into client_builds(id,name,version,channel,state,created,updated,detail,preset) values(?,?,?,?,'排队中',?,?,'等待 Windows 节点领取',?)",
-        crypto.randomUUID(),
+        "insert into client_builds(id,name,version,channel,state,created,updated,detail,preset) values(?,?,?,?,'排队中',?,?,'等待构建节点领取',?)",
+        id,
         config.brand.name,
         version,
         channel,
@@ -127,6 +213,7 @@ export async function buildAction(
         now,
         JSON.stringify(config),
       )
+      await record(id, 0, "打包任务已入队，等待构建节点领取")
       await log(0, actor.email, action, channel + " " + version)
     })
   } else if (action === "取消打包任务") {
@@ -140,15 +227,23 @@ export async function buildAction(
         id,
       )
       if (!result.changes) fail(409, "该任务已结束，请刷新")
+      await record(id, 100, "管理员已取消任务", "warn")
       await log(0, actor.email, action, id)
     })
     await clean(id)
   }
-  const jobs = await rows<Job>(prefix + "order by created desc,id desc limit 50")
+  const jobs = await transaction(history, true)
   const builds = []
   for (const job of jobs) builds.push({ ...job, available: !!(await output(job)) })
   if (!(await current()).root) fail(403, "需要平台管理员权限")
-  return { online: online(), signing: !!(await trustedKey()), kit: !!(await kitFile()), builds }
+  const list = nodes()
+  return {
+    online: list.some((node) => node.online),
+    nodes: list,
+    signing: !!(await trustedKey()),
+    kit: !!(await kitFile()),
+    builds,
+  }
 }
 
 export async function downloadBuild(req: Request, id: string, user: Actor | undefined) {
@@ -177,7 +272,7 @@ export async function downloadBuild(req: Request, id: string, user: Actor | unde
   return new Response(Bun.file(file), { headers })
 }
 
-// Workers only pull snapshots. The release signing key and the build environment stay on Windows.
+// Workers only pull snapshots. The private signing key never enters the gateway.
 async function authorize(req: Request) {
   if (req.method !== "POST" || req.headers.has("origin")) fail(403, "构建节点请求无效")
   const token = req.headers.get("authorization")?.match(/^Bearer ([a-f0-9]{64})$/)?.[1]
@@ -196,11 +291,15 @@ async function authorize(req: Request) {
       new Bun.CryptoHasher("sha256").update(key.export({ type: "spki", format: "der" })).digest("hex")
   )
     fail(403, "构建节点签名公钥不匹配")
-  lastSeen = Date.now()
-  return key
+  const id = req.headers.get("x-prism-node")
+  const kind = req.headers.get("x-prism-kind")
+  if (id === null && kind === null) return { key, node: { id: "legacy", kind: "windows" as const } }
+  if (!id || !/^[a-f0-9]{32}$/.test(id) || (kind !== "windows" && kind !== "docker"))
+    fail(400, "构建节点标识或类型无效")
+  return { key, node: { id, kind } as Worker }
 }
 
-async function claim() {
+async function claim(node: Worker) {
   await expire()
   return transaction(async () => {
     const [job] = await rows<{ id: string; preset: string }>(
@@ -209,11 +308,12 @@ async function claim() {
     if (!job) return { id: null }
     const lease = secret()
     await run(
-      "update client_builds set state='构建中',updated=?,lease=?,detail='正在生成安装包并签名' where id=?",
+      "update client_builds set state='构建中',updated=?,lease=?,detail='构建节点已领取任务' where id=?",
       Date.now(),
       hash(lease),
       job.id,
     )
+    await record(job.id, 1, (node.kind === "docker" ? "Docker" : "Windows") + " 节点已领取任务", "info", node.id)
     return { id: job.id, lease, preset: JSON.parse(job.preset) }
   })
 }
@@ -247,16 +347,17 @@ async function chunk(job: Job, req: Request) {
   } finally {
     await fd.close()
   }
-  const progress = Math.floor(((offset + data.length) * 100) / size)
-  const result = await run(
-    "update client_builds set updated=?,detail=? where id=? and state='构建中'",
-    Date.now(),
-    "正在上传安装包 " + progress + "%",
-    job.id,
-  )
-  if (!result.changes) {
-    await clean(job.id)
-    fail(409, "任务已取消")
+  const ratio = (offset + data.length) / size
+  try {
+    await advance(job.id, 80 + Math.floor(18 * ratio), "正在上传安装包 " + Math.floor(ratio * 100) + "%")
+  } catch (e) {
+    if (
+      e instanceof Response &&
+      e.status === 409 &&
+      !(await rows(prefix + "where id=? and state='构建中'", job.id)).length
+    )
+      await clean(job.id)
+    throw e
   }
 }
 
@@ -276,6 +377,7 @@ async function complete(
   )
     fail(400, "构建清单与任务不符")
   const file = part(job.id)
+  await advance(job.id, 99, "网关已验证清单签名，正在核对安装包大小和 SHA-256")
   if ((await regular(file, 1024 ** 3)) !== item.size || (await digest(file)) !== item.sha256)
     fail(400, "安装包校验失败")
   const dest = join(root, manifest(job))
@@ -295,39 +397,47 @@ async function complete(
       item.size,
       job.id,
     )
+    await record(job.id, 100, "安装包校验通过，已提交至「版本发布」等待审批")
     await log(0, "system", "完成打包", manifest(job))
   })
 }
 
 export async function workerRoute(req: Request, op: string) {
-  const key = await authorize(req)
+  const { key, node } = await authorize(req)
   const answer = (v: unknown) => Response.json(v, { headers: { "Cache-Control": "no-store" } })
-  if (op === "claim") return answer(await claim())
+  if (op === "claim") {
+    const job = await claim(node)
+    seen(node, job.id || "")
+    return answer(job)
+  }
   const id = req.headers.get("x-prism-job") || "",
     lease = req.headers.get("x-prism-lease") || ""
   if (!validBrand(id) || !/^[a-f0-9]{64}$/.test(lease)) fail(403, "任务凭证无效")
   const job = await leased(id, lease)
+  seen(node, id)
   if (op === "heartbeat") await run("update client_builds set updated=? where id=? and state='构建中'", Date.now(), id)
-  else if (op === "chunk") await chunk(job, req)
+  else if (op === "progress") {
+    const stage = stages.get(await req.text())
+    if (!stage) fail(400, "构建阶段无效")
+    await advance(id, stage[0], stage[1])
+  } else if (op === "chunk") await chunk(job, req)
   else if (op === "finish") {
     const json = await req.text()
     if (json.length > 16384) fail(400, "清单大小无效")
     await complete(job, lease, JSON.parse(json), key)
+    seen(node, "")
   } else if (op === "fail") {
     const reason = await req.text()
     const detail =
       reason === "origin"
-        ? "预置地址未获构建节点授权"
+        ? "预置地址未获授权，请核对构建节点允许的服务地址"
         : reason === "upload"
           ? "上传失败，请检查签名、磁盘空间和网络"
-          : "构建失败，请查看 Windows 节点日志"
-    await run(
-      "update client_builds set updated=?,state='失败',detail=?,lease='',preset='' where id=? and state='构建中'",
-      Date.now(),
-      detail,
-      id,
-    )
-    await clean(id)
+          : reason === "build"
+            ? "构建失败，请查看构建节点日志"
+            : stages.get(reason)?.[2]
+    if (!detail) fail(400, "失败阶段无效")
+    await failed(id, detail)
   } else fail(404, "节点操作不存在")
   return answer({ ok: true })
 }

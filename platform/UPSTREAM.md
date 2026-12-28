@@ -35,7 +35,7 @@ bun --no-env-file platform/sync-models.ts --check
 
 ## 复核桌面布局和工作模式
 
-Prism 的 Windows 发布版本由 `client/native/windows/package.ps1` 的 `ClientVersion` 管理，与 OpenCode 核心版本分别递增。同步时保留上游桌面、CLI 与 Bun 的版本核验，检查 [发布签名约定](CLIENT_MANAGEMENT.md)、[校园登录](CAS.md)、数据库迁移表清单及 Docker、便携服务端打包清单。用同一发布公钥构建隔离的新旧版本，验证签名拒绝、版本撤回和原工作区保留。
+Prism 的 Windows 发布版本由 `client/native/windows/package.ps1` 的 `ClientVersion` 管理，与 OpenCode 核心版本分别递增。同步时保留上游桌面、CLI 与 Bun 的版本核验，同时更新 `deploy/Builder.Dockerfile` 的下载校验值和截取范围，保持 Docker 与原生节点的客户端文件清单一致。检查 [发布签名约定](CLIENT_MANAGEMENT.md)、[校园登录](CAS.md)、数据库迁移表清单及 Docker、便携服务端打包清单。用同一发布公钥构建隔离的新旧版本，验证签名拒绝、版本撤回和原工作区保留。
 
 这些扩展都在 `platform/client/`。同步上游时保留原桌面程序，按下列顺序核对边界。
 

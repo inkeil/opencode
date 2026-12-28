@@ -1,6 +1,6 @@
 ﻿#requires -Version 5.1
 param(
-    [ValidateSet('start', 'sqlite', 'postgres', 'backup', 'status', 'stop')]
+    [ValidateSet('start', 'builder', 'sqlite', 'postgres', 'backup', 'status', 'stop')]
     [string] $Mode = 'start'
 )
 $ErrorActionPreference = 'Stop'
@@ -46,16 +46,20 @@ function Copy-PrismBackup([string] $Id) {
 }
 
 if ($Mode -eq 'stop') {
-    Invoke-PrismCompose --profile postgres stop
+    Invoke-PrismCompose --profile postgres --profile builder stop
     exit 0
 }
-Invoke-PrismCompose build server
-if ($Mode -in 'start', 'postgres', 'sqlite') { Invoke-PrismTool init }
+if ($Mode -eq 'builder') {
+    Invoke-PrismCompose build server builder
+} else {
+    Invoke-PrismCompose build server
+}
+if ($Mode -in 'start', 'builder', 'postgres', 'sqlite') { Invoke-PrismTool init }
 $engine = Invoke-PrismTool status
 if ($engine -notin 'postgres', 'sqlite') { throw '无法确认当前数据库。' }
 if ($Mode -eq 'status') {
     Write-Host "当前数据库为 $engine"
-    Invoke-PrismCompose --profile postgres ps -a
+    Invoke-PrismCompose --profile postgres --profile builder ps -a
     exit 0
 }
 if ($engine -eq 'postgres' -or $Mode -eq 'postgres') {
@@ -63,7 +67,10 @@ if ($engine -eq 'postgres' -or $Mode -eq 'postgres') {
     Invoke-PrismCompose up -d --wait --wait-timeout 120 postgres
 }
 $backup = $null
-if ($Mode -ne 'start' -and $Mode -ne $engine) {
+if ($Mode -eq 'builder') {
+    Invoke-PrismCompose run --rm --no-deps -T builder-init
+}
+if (($Mode -notin 'start', 'builder') -and $Mode -ne $engine) {
     try {
         Invoke-PrismCompose stop server
         if ($Mode -eq 'backup') {
@@ -81,6 +88,9 @@ if ($Mode -ne 'start' -and $Mode -ne $engine) {
 }
 Start-PrismServer
 if ($engine -eq 'sqlite') { Invoke-PrismCompose --profile postgres stop postgres }
+if ($Mode -eq 'builder') {
+    Invoke-PrismCompose up -d --no-build --wait --wait-timeout 100 builder
+}
 $site = Invoke-PrismCompose exec -T server printenv PLATFORM_ORIGIN
 Write-Host "服务已就绪  $site  ($engine)"
 if ($backup) { Copy-PrismBackup $backup }

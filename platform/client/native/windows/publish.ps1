@@ -12,6 +12,7 @@ param(
     [switch]$AutoPublish
 )
 $ErrorActionPreference = 'Stop'
+Write-Host 'PRISM_STAGE=validate'
 $Channel = $Channel.ToLowerInvariant()
 . "$PSScriptRoot\preset.ps1"
 $app = 'OpenCode Prism'
@@ -59,6 +60,7 @@ $pe = [Diagnostics.FileVersionInfo]::GetVersionInfo($setup)
 if ($pe.ProductName -cne $app -or $pe.ProductVersion -cne $ClientVersion -or $pe.Comments -cne $signature) {
     throw '安装包标识、版本或通道与发布请求不符。'
 }
+Write-Host 'PRISM_STAGE=sign'
 $release = [IO.Path]::GetFullPath("$PSScriptRoot\..\..\..\release.ts")
 $options = @('--file', $setup, '--key', $key, '--version', $ClientVersion, '--channel', $Channel, '--dir', $target)
 $options += $branding

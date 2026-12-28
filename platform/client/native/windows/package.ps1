@@ -136,6 +136,7 @@ if ($package.packageManager -match '^bun@(\d+\.\d+\.\d+)' -and $bunVersion -ne $
 }
 
 Write-Host "Prism $ClientVersion ($Channel) / OpenCode $version / Bun $bunVersion"
+Write-Host 'PRISM_STAGE=brand'
 $app = $vendor = $copyright = 'OpenCode Prism'
 $brandId = $embedded = ''
 $signature = "prism-windows-x64-v1/$Channel"
@@ -167,6 +168,7 @@ if ($settings) {
 !define COPYRIGHT "$copyright"
 !define SIGNATURE_ID "$signature"
 "@ | Set-Content -LiteralPath "$build\brand.nsh" -Encoding utf8BOM
+Write-Host 'PRISM_STAGE=compile'
 $metadata = Join-Path $build 'Build.cs'
 @"
 [assembly: System.Reflection.AssemblyTitle(@"$app")]
@@ -189,6 +191,7 @@ $framework = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319"
 $references = @('/r:System.Xaml.dll','/r:System.Web.Extensions.dll',"/r:$framework\WPF\WindowsBase.dll", "/r:$framework\WPF\PresentationCore.dll", "/r:$framework\WPF\PresentationFramework.dll")
 & $csc /nologo /target:winexe /platform:x64 /optimize+ /codepage:65001 /r:System.Drawing.dll /r:Microsoft.CSharp.dll @references "/resource:$xaml,Login.xaml" "/win32icon:$icon" "/out:$stage\Prism.exe" $launcher $login $managed $branding $encoder $metadata
 if ($LASTEXITCODE -ne 0) { throw "启动器编译失败，退出码 $LASTEXITCODE" }
+Write-Host 'PRISM_STAGE=stage'
 foreach ($path in $runtime) {
     $target = Join-Path "$stage\desktop" $path
     $null = [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($target))
@@ -219,6 +222,7 @@ $manifest = @(
 )
 Set-Content -LiteralPath "$build\files.nsh" -Value $manifest -Encoding utf8BOM
 $null = [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($Output))
+Write-Host 'PRISM_STAGE=package'
 & $nsis /V3 /INPUTCHARSET UTF8 "/DSTAGE=$stage" "/DOUT=$Output" "/DVERSION=$ClientVersion" "/DCHANNEL=$Channel" "/DICON=$icon" $setup
 if ($LASTEXITCODE -ne 0) { throw "安装包编译失败，退出码 $LASTEXITCODE" }
 Write-Host "OUTPUT=$Output"

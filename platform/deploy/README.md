@@ -1,12 +1,30 @@
 # 棱镜 Docker 部署
 
-管理员在「平台管理 → 客户端管理」维护网关和桌面品牌，使用 Windows 节点自动构建或下载离线工具。详细步骤见[品牌、打包与版本发布](../CLIENT_MANAGEMENT.md)。Docker 服务端保存构建队列和已签名制品，构建机通过 HTTPS 主动领取任务。无需给容器挂载 Docker 套接字或 Windows 签名私钥。反向代理要允许 `/api/worker/` 的 4 MiB 分块和 Authorization 请求头，并为大文件下载预留足够时间。
+管理员在「平台管理 → 客户端管理」维护网关和桌面品牌，使用 Docker 或 Windows 节点自动构建或下载离线工具。详细步骤见[品牌、打包与版本发布](../CLIENT_MANAGEMENT.md)。Docker 服务端保存构建队列和已签名制品，构建节点主动领取任务，网关容器无需访问签名私钥。反向代理要允许 `/api/worker/` 的 4 MiB 分块和 Authorization 请求头，并为大文件下载预留足够时间。
 
 校内访问时在本目录的 `.env` 设置 `PRISM_PUBLIC_ORIGIN=https://prism.example.edu`，替换为实际外部站点的根地址。在前置代理上配置证书并转发到本机回环端口。浏览器和 Windows 客户端均填写外部站点。默认仍是本机测试地址。更改外部站点会改变回调地址和客户端本地历史分区，须提前规划并重新登记。见[校园登录](../CAS.md)及[客户端管理与发布](../CLIENT_MANAGEMENT.md)。
 
 升级到浏览器授权版时，请同步更新客户端，旧客户端的密码登录接口已停用。平台管理员在「个人设置 → 平台登录方式」添加 GitHub 或通用 OAuth 2.0 应用，复制页面上的固定回调地址到第三方应用。成员先用原账号登录，在「我的快捷登录」绑定。客户端临时监听的本机端口无需映射。详见[登录与授权](../README.md#登录与授权)。
 
 在 Linux 使用 Docker Engine 和 Compose v2，在 Windows 使用 Docker Desktop 的 Linux 容器模式。需要支持 `docker compose up --wait` 的版本。运行目录为仓库中的 `platform/deploy`，请保留上级 `platform` 的服务源码。首次构建会使用 `oven/bun:1.4.4-slim`。切换 PostgreSQL 时还需要 `postgres:17-alpine`。
+
+## 一键部署 Windows 客户端构建节点
+
+保留完整的 Git 仓库，在 `platform/deploy` 目录执行以下任一命令。首次部署会启动网关、初始化账号并启动一个独立的 Linux 构建容器。请保存首次显示的管理员信息。已有部署会沿用所选数据库和网关配置。
+
+| 宿主环境 | 部署命令 |
+| --- | --- |
+| Windows，Docker Desktop 使用 Linux 容器 | `.\prism.cmd builder` |
+| Linux，Docker Compose v2 | `sh prism.sh builder` |
+
+- 第一次构建需要从 Debian、NuGet、GitHub 和 npm 获取依赖。镜像内使用 Mono、.NET Framework 4.8 引用程序集和 NSIS，将仓库中的 WPF 启动器和 Windows x64 运行时打进同一个安装包。编译引用和上游运行时会校验 SHA-256。后续打包使用镜像中的工具和文件。服务端离线工具包下载仍需单独提供 ZIP。
+- 新部署把签名私钥和节点令牌保存在 `builder_keys` 卷。临时的 `builder-init` 没有网络，只向网关数据卷写入公钥与节点令牌。常驻节点只读挂载签名目录，不挂载网关数据卷或 Docker 套接字。单独备份签名卷，常规数据库备份不含它。切勿将私钥放进代码仓库或网关数据目录。
+- **已有 Windows 节点**先等打包结束，停掉旧节点。在本目录未跟踪的 `.env` 里设置 `PRISM_BUILDER_KEYS` 为原节点密钥目录的绝对路径。该目录须提供 `release-private.pem` 与 `platform.sqlite.worker.token`，容器内的 bun 用户须能只读访问。脚本核对已有公钥与令牌，冲突会停止并保留原文件。切换时不要重新生成密钥，否则已安装的客户端将无法信任新版本。
+- 节点通过 Compose 内网访问 `http://server:8787`，只允许向客户端写入 `PRISM_PUBLIC_ORIGIN` 指定的外部地址，默认是本机回环地址。外部部署请配置 HTTPS 并保持后台预置地址一致。修改外部地址后再次运行 `builder`。节点不需要对外开放端口。
+- 在「平台管理 → 客户端管理 → 客户端打包」确认显示 Docker 节点和最近心跳。首次保存品牌与预置地址后，选择未使用的版本号，点击「一键打包」。完成后先下载测试，审批发布是单独的操作。
+- 默认每个 Compose 项目运行一个节点，容器重建后保持相同的匿名编号。同一网关使用多个 Docker 节点时，为每个独立服务指定不同的 `PRISM_NODE_SLOT`，避免多个副本共用编号。
+- `docker compose --profile builder ps` 查看容器状态，`docker compose logs --tail 80 builder` 在本机排查编译器错误。只暂停节点可用 `docker compose stop builder`。原有 `start` 继续支持仅启动网关。执行 `stop` 也会停止节点，重启整套服务请用 `builder`。迁移数据库或关机前请先让构建队列空闲。
+
 
 ## 第一次启动
 
