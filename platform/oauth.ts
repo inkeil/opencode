@@ -76,15 +76,20 @@ export function desktopRequest(query: unknown) {
     Number(port) < 1024 ||
     Number(port) > 65535
   )
-    fail(400, "授权请求无效，请从 Prism 客户端重新发起登录")
+    fail(400, "授权请求无效，请从桌面客户端重新发起登录")
   return { redirect, state, challenge, query: "?" + params.toString() }
 }
 
-export async function desktopAction(action: string, input: Record<string, unknown>, sid: string, origin: string) {
+export async function desktopAction(
+  action: string,
+  input: Record<string, unknown>,
+  sid: string,
+  origin: string,
+  client: string,
+) {
   const request = desktopRequest(input.query)
   const user = await account(sid)
-  if (action === "授权信息")
-    return { email: user?.email ?? null, origin, client: "OpenCode Prism", redirect: request.redirect }
+  if (action === "授权信息") return { email: user?.email ?? null, origin, client, redirect: request.redirect }
   if (typeof input.approve !== "boolean") fail(400, "请确认或拒绝授权")
   const callback = new URL(request.redirect)
   callback.searchParams.set("state", request.state)
@@ -125,7 +130,7 @@ export async function exchange(req: Request) {
   return transaction(async () => {
     const actor = await account(grant.sid)
     if (!actor) return error("invalid_grant")
-    const token = await newSession(actor.email, "OpenCode 客户端", true)
+    const token = await newSession(actor.email, "桌面客户端", true)
     return Response.json({ access_token: token, token_type: "Bearer", expires_in: 43200, scope }, { headers })
   })
 }

@@ -41,7 +41,7 @@ function Start() {
               key={i}
               d="m200 42 166 86-166 86-166-86Z"
               fill="none"
-              stroke="#80ffe0"
+              stroke="var(--brand-light)"
               strokeWidth=".9"
               opacity={0.22 + i / 100}
               transform={"translate(0 " + i * 3 + ") rotate(" + i * 0.55 + " 200 128)"}
@@ -49,9 +49,9 @@ function Start() {
           ))}
         </svg>
         <div className="relative max-w-[410px] sm:max-w-[55%]">
-          <p className="text-sm font-medium text-emerald-200">首次配置</p>
+          <p className="text-sm font-medium text-white/90">首次配置</p>
           <h2 className="mt-3 text-2xl font-semibold">创建团队的第一个工作区</h2>
-          <p className="mt-3 mb-6 leading-6 text-emerald-50/80">
+          <p className="mt-3 mb-6 leading-6 text-white/80">
             一个工作区有独立的成员、模型权限和预算。可以先用测试工作区验证模型接入，再邀请团队成员。
           </p>
           <Button variant="secondary" onClick={() => setOpen(true)}>
@@ -71,7 +71,7 @@ function Start() {
             onClick={() => go(tab)}
             className="flex w-full items-center gap-4 border-t border-slate-100 px-5 py-4 text-left hover:bg-slate-50"
           >
-            <span className="rounded-xl bg-emerald-50 p-2.5 text-emerald-700">
+            <span className="rounded-xl bg-accent-soft p-2.5 text-accent-text">
               <Icon size={19} />
             </span>
             <div className="flex-1">
@@ -128,7 +128,7 @@ function Trend() {
       <div className="px-5 pb-4">
         <div className="flex flex-wrap justify-between gap-2 text-xs text-slate-500">
           <span>{s.manager ? "全工作区" : "我的调用"} · 已结算 · UTC</span>
-          <span className="font-medium text-emerald-700">
+          <span className="font-medium text-accent-text">
             {hover === null ? "累计" : days[hover].label} {num(hover === null ? total : days[hover].value)}{" "}
             {field === "calls" ? "次" : "点"}
           </span>
@@ -148,8 +148,8 @@ function Trend() {
             >
               <defs>
                 <linearGradient id="area" x1="0" x2="0" y1="0" y2="1">
-                  <stop stopColor="#17b393" stopOpacity=".22" />
-                  <stop offset="1" stopColor="#17b393" stopOpacity=".015" />
+                  <stop stopColor="var(--brand-line)" stopOpacity=".22" />
+                  <stop offset="1" stopColor="var(--brand-line)" stopOpacity=".015" />
                 </linearGradient>
               </defs>
               {[0, 1, 2, 3, 4].map((n) => (
@@ -161,9 +161,23 @@ function Trend() {
                 />
               ))}
               <path d={line + " L600 146H0Z"} fill="url(#area)" />
-              <path d={line} fill="none" stroke="#0b9c81" strokeWidth="2.5" vectorEffect="non-scaling-stroke" />
+              <path
+                d={line}
+                fill="none"
+                stroke="var(--brand-line)"
+                strokeWidth="2.5"
+                vectorEffect="non-scaling-stroke"
+              />
               {points.map(([x, v], i) => (
-                <circle key={i} cx={x} cy={v} r={i === hover ? 5 : 3.4} fill="white" stroke="#0b9c81" strokeWidth="2" />
+                <circle
+                  key={i}
+                  cx={x}
+                  cy={v}
+                  r={i === hover ? 5 : 3.4}
+                  fill="white"
+                  stroke="var(--brand-line)"
+                  strokeWidth="2"
+                />
               ))}
             </svg>
             {!total && (
@@ -182,7 +196,7 @@ function Trend() {
                   onMouseLeave={() => focus(null)}
                   onClick={() => focus(i)}
                   className={
-                    "-mt-[156px] pt-[156px] text-[11px] " + (hover === i ? "text-emerald-700" : "text-slate-500")
+                    "-mt-[156px] pt-[156px] text-[11px] " + (hover === i ? "text-accent-text" : "text-slate-500")
                   }
                 >
                   {label}
@@ -229,7 +243,7 @@ export default function Overview() {
       num(a.balance),
       "点",
       "本月消耗 " + num(s.spent) + " 点（含预占）",
-      "bg-emerald-50 text-emerald-700",
+      "bg-accent-soft text-accent-text",
       "账单流水",
     ],
     [
@@ -273,7 +287,7 @@ export default function Overview() {
               <button
                 key={label}
                 onClick={() => go(link)}
-                className="flex items-center gap-2 rounded-lg bg-slate-50 p-3 text-left text-[13px] font-medium hover:bg-emerald-50"
+                className="flex items-center gap-2 rounded-lg bg-slate-50 p-3 text-left text-[13px] font-medium hover:bg-accent-soft"
               >
                 <span
                   className={
@@ -309,7 +323,7 @@ export default function Overview() {
       )}
       <div className="grid grid-cols-2 gap-3 xl:grid-cols-4 xl:gap-4">
         {metrics.map(([Icon, k, v, suffix, hint, tone, tab]) => (
-          <button key={k} onClick={() => go(tab)} className="panel p-3.5 text-left hover:border-emerald-300 sm:p-5">
+          <button key={k} onClick={() => go(tab)} className="panel p-3.5 text-left hover:border-accent sm:p-5">
             <div className="flex items-center justify-between gap-1 text-[13px] text-slate-500">
               {k}
               <span className={"rounded-lg p-2 " + tone}>

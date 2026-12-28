@@ -142,7 +142,7 @@ export default function Authorize({ result }) {
 
   return (
     <LoginLayout wide>
-      <div className="mb-4 flex items-center gap-2 font-medium text-emerald-700">
+      <div className="mb-4 flex items-center gap-2 font-medium text-accent-text">
         <Monitor size={18} /> 桌面端登录
       </div>
       <h1 className="text-[26px] font-semibold tracking-tight wrap-anywhere">授权 {brand.name}</h1>
@@ -155,7 +155,7 @@ export default function Authorize({ result }) {
         </Button>
       </div>
       <p className="font-medium">授权后，桌面端可以使用你的账号</p>
-      <ul className="mt-2 mb-5 list-disc space-y-1.5 pl-5 leading-relaxed text-slate-600 marker:text-emerald-600">
+      <ul className="mt-2 mb-5 list-disc space-y-1.5 pl-5 leading-relaxed text-slate-600 marker:text-accent">
         <li>访问你已加入的工作区，查看可用模型。</li>
         <li>调用模型，可能消耗工作区额度。</li>
       </ul>

@@ -5,6 +5,7 @@ import { join, resolve } from "node:path"
 import { parseArgs } from "node:util"
 
 export type Release = {
+  brand?: string
   version: string
   channel: "stable" | "beta"
   size: number
@@ -43,6 +44,8 @@ export function releaseKey(pem: string) {
 
 // Keep this wire format in sync with the Windows launcher. Only the build machine holds the private key.
 function payload(item: Release) {
+  if (item.brand)
+    return ["prism-windows-x64-v2", item.brand, item.channel, item.version, String(item.size), item.sha256].join("\n")
   return ["prism-windows-x64-v1", item.channel, item.version, String(item.size), item.sha256].join("\n")
 }
 
@@ -53,6 +56,7 @@ function decision(item: Release) {
 export function validRelease(item: Release, key: KeyObject) {
   if (
     !item ||
+    (item.brand !== undefined && (typeof item.brand !== "string" || !validBrand(item.brand))) ||
     !validVersion(item.version) ||
     (item.channel !== "stable" && item.channel !== "beta") ||
     !Number.isSafeInteger(item.size) ||
@@ -73,6 +77,10 @@ export function validRelease(item: Release, key: KeyObject) {
   )
 }
 
+export function validBrand(value: string) {
+  return /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(value)
+}
+
 export async function digest(file: string) {
   const hasher = new Bun.CryptoHasher("sha256")
   for await (const chunk of createReadStream(file)) hasher.update(chunk)
@@ -91,6 +99,7 @@ async function prepare() {
     options: {
       file: { type: "string" },
       key: { type: "string" },
+      brand: { type: "string" },
       dir: { type: "string" },
       version: { type: "string" },
       channel: { type: "string", default: "stable" },
@@ -98,13 +107,14 @@ async function prepare() {
       publish: { type: "boolean", default: false },
     },
   })
-  const { file, version, channel, key, dir, publish } = values
+  const { file, version, channel, key, dir, publish, brand } = values
   if (
     !file ||
     !/\.exe$/i.test(file) ||
     !validVersion(version) ||
     !dir ||
     !key ||
+    (brand !== undefined && !validBrand(brand)) ||
     (channel !== "stable" && channel !== "beta")
   )
     throw Error(
@@ -116,7 +126,7 @@ async function prepare() {
   const privateKey = createPrivateKey(await readFile(key))
   const publicKey = releaseKey(createPublicKey(privateKey).export({ type: "spki", format: "pem" }).toString())
   const sha256 = await digest(file)
-  const item: Release = { channel, version, sha256, size, notes, publish, signature: "", approval: "" }
+  const item: Release = { brand, channel, version, sha256, size, notes, publish, signature: "", approval: "" }
   item.signature = sign("RSA-SHA256", Buffer.from(payload(item)), privateKey).toString("base64")
   item.approval = sign("RSA-SHA256", Buffer.from(decision(item)), privateKey).toString("base64")
   if (!validRelease(item, publicKey)) throw Error("签名自检失败")

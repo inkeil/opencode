@@ -48,7 +48,7 @@ export function MatchStatus({ lookup }) {
     return (
       <span role="status" className="inline-flex items-center gap-2 text-[13px] text-slate-600">
         <LoaderCircle size={15} className="animate-spin" />
-        正在匹配 OpenCode 模型库…
+        正在匹配内置模型库…
       </span>
     )
   if (lookup.error)
@@ -158,12 +158,12 @@ export function ProfileSettings({ draft, onChange, match, lookup }) {
       </div>
       {!manual && lookup && <MatchStatus lookup={lookup} />}
       {!manual && !match && !lookup?.loading && !lookup?.error && (
-        <p className="text-slate-500">选择供应商并填写上游模型 ID 后，自动匹配 OpenCode 模型库。</p>
+        <p className="text-slate-500">选择供应商并填写上游模型 ID 后，自动匹配内置模型库。</p>
       )}
       {!manual && match && (
         <>
           {resolved?.deprecated && (
-            <Notice tone="amber">OpenCode 模型库已将此型号标为旧版。请求仍使用你填写的上游模型 ID。</Notice>
+            <Notice tone="amber">内置模型库已将此型号标为旧版。请求仍使用你填写的上游模型 ID。</Notice>
           )}
           {!resolved && (
             <Notice tone="amber">
@@ -176,7 +176,7 @@ export function ProfileSettings({ draft, onChange, match, lookup }) {
             </Notice>
           )}
           {choices.some((choice) => choice.source !== match.source) || draft.source ? (
-            <Field label="能力来源" hint="同名模型可指定 OpenCode 模型库中的参考来源。请求仍发往所选供应商。">
+            <Field label="能力来源" hint="同名模型可指定内置模型库中的参考来源。请求仍发往所选供应商。">
               <select
                 aria-label="能力来源"
                 value={draft.source || ""}
@@ -198,7 +198,7 @@ export function ProfileSettings({ draft, onChange, match, lookup }) {
             </Field>
           ) : resolved?.source ? (
             <p className="text-slate-600 wrap-anywhere">
-              OpenCode 模型库 · <code>{resolved.source}</code>
+              内置模型库 · <code>{resolved.source}</code>
             </p>
           ) : (
             <p className="text-amber-800">没有找到对应型号。请按实际部署规格核对下方默认值。</p>

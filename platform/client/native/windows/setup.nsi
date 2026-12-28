@@ -8,14 +8,14 @@ CRCCheck force
 !include "x64.nsh"
 !include "FileFunc.nsh"
 
-!define APP "OpenCode Prism"
+!include "${STAGE}\..\brand.nsh"
 !define ARP "Software\Microsoft\Windows\CurrentVersion\Uninstall\OpenCodePrism"
 !define MARKER ".prism-install.ini"
 !define PRODUCT_ID "{D8343118-294F-40EF-B6AD-335959A143F0}"
 
 Name "${APP}"
 OutFile "${OUT}"
-InstallDir "$LOCALAPPDATA\Programs\${APP}"
+InstallDir "$LOCALAPPDATA\Programs\OpenCode Prism"
 InstallDirRegKey HKCU "${ARP}" "InstallLocation"
 ShowInstDetails nevershow
 ShowUninstDetails nevershow
@@ -24,15 +24,16 @@ VIAddVersionKey /LANG=2052 "ProductName" "${APP}"
 VIAddVersionKey /LANG=2052 "FileDescription" "${APP} 安装程序"
 VIAddVersionKey /LANG=2052 "FileVersion" "${VERSION}"
 VIAddVersionKey /LANG=2052 "ProductVersion" "${VERSION}"
-VIAddVersionKey /LANG=2052 "Comments" "prism-windows-x64-v1/${CHANNEL}"
-VIAddVersionKey /LANG=2052 "LegalCopyright" "OpenCode Prism"
+VIAddVersionKey /LANG=2052 "Comments" "${SIGNATURE_ID}"
+VIAddVersionKey /LANG=2052 "CompanyName" "${VENDOR}"
+VIAddVersionKey /LANG=2052 "LegalCopyright" "${COPYRIGHT}"
 
 !ifdef ICON
   !define MUI_ICON "${ICON}"
   !define MUI_UNICON "${ICON}"
 !endif
 !define MUI_ABORTWARNING
-!define MUI_WELCOMEPAGE_TEXT "本向导将为当前用户安装 ${APP} ${VERSION}。$\r$\n$\r$\n升级前请先退出已打开的棱镜客户端和任务窗口。安装不会更改独立安装的 OpenCode。"
+!define MUI_WELCOMEPAGE_TEXT "本向导将为当前用户安装 ${APP} ${VERSION}。$\r$\n$\r$\n升级前请先退出已打开的客户端和任务窗口。安装不会更改独立安装的 OpenCode。"
 !insertmacro MUI_PAGE_WELCOME
 !define MUI_PAGE_CUSTOMFUNCTION_LEAVE DirectoryLeave
 !insertmacro MUI_PAGE_DIRECTORY
@@ -90,7 +91,7 @@ Function ${prefix}LockApp
     Return
   busy:
     System::Call 'kernel32::CloseHandle(p $AppMutex)'
-    MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "棱镜正在运行或安装文件被占用。请退出客户端及其后台任务，确认目录可写，然后重试。" /SD IDCANCEL IDRETRY retry
+    MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "客户端正在运行或安装文件被占用。请退出客户端及其后台任务，确认目录可写，然后重试。" /SD IDCANCEL IDRETRY retry
     SetErrorLevel 32
     Abort
 FunctionEnd
@@ -142,19 +143,25 @@ Function ${prefix}CheckLocation
   StrCmp $INSTDIR "$1\" done
   ReadRegStr $2 HKCU "${ARP}" "InstallLocation"
   !if "${prefix}" == ""
+    ReadRegStr $3 HKCU "${ARP}" "BrandId"
+    ${If} $3 != ""
+    ${AndIf} $3 != "${BRAND_ID}"
+      StrCpy $Problem "已安装其他品牌的客户端。请核对安装包或先卸载旧版，用户数据会保留。"
+      Return
+    ${EndIf}
     ${If} $2 != ""
     ${AndIf} $2 != $INSTDIR
     ${AndIf} ${FileExists} "$2\${MARKER}"
-      StrCpy $Problem "已在 $2 安装棱镜。请在原目录升级，或先卸载后再选择其他目录。"
+      StrCpy $Problem "已在 $2 安装客户端。请在原目录升级，或先卸载后再选择其他目录。"
       Return
     ${EndIf}
     StrCpy $Problem ""
     IfFileExists "$INSTDIR" 0 done
     System::Call 'shlwapi::PathIsDirectoryEmptyW(w "$INSTDIR") i .r1'
     StrCmp $1 1 check
-    StrCpy $Problem "此文件夹已包含其他文件。请选择空文件夹或原有的棱镜安装目录。"
+    StrCpy $Problem "此文件夹已包含其他文件。请选择空文件夹或原有的客户端安装目录。"
   !else
-    StrCpy $Problem "无法确认此目录属于当前用户的棱镜安装，已停止卸载。"
+    StrCpy $Problem "无法确认此目录属于当前用户的客户端安装，已停止卸载。"
   !endif
   StrCmp $2 $INSTDIR 0 done
   ReadINIStr $1 "$INSTDIR\${MARKER}" "Install" "Product"
@@ -199,17 +206,26 @@ Section "Install"
   File /r "${STAGE}\*"
   SetOutPath "$INSTDIR"
   WriteUninstaller "$INSTDIR\Uninstall.exe"
-  CreateShortcut "$DESKTOP\${APP}.lnk" "$INSTDIR\Prism.exe"
-  CreateShortcut "$SMPROGRAMS\${APP}.lnk" "$INSTDIR\Prism.exe"
-  WriteRegStr HKCU "${ARP}" "DisplayName" "${APP}"
+  WriteRegStr HKCU "${ARP}" "BrandId" "${BRAND_ID}"
   WriteRegStr HKCU "${ARP}" "DisplayVersion" "${VERSION}"
   WriteRegStr HKCU "${ARP}" "Channel" "${CHANNEL}"
-  WriteRegStr HKCU "${ARP}" "DisplayIcon" "$INSTDIR\Prism.exe,0"
   WriteRegStr HKCU "${ARP}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
   WriteRegStr HKCU "${ARP}" "QuietUninstallString" '"$INSTDIR\Uninstall.exe" /S'
   WriteRegDWORD HKCU "${ARP}" "NoModify" 1
   WriteRegDWORD HKCU "${ARP}" "NoRepair" 1
   IfErrors failed
+  ; The launcher owns the shortcuts, including their names after a brand refresh.
+  ; Keep the previous display values until it can check ownership.
+  ExecWait '"$INSTDIR\Prism.exe" --install-links' $0
+  IfErrors fallback
+  StrCmp $0 0 linksDone
+  fallback:
+    ClearErrors
+    WriteRegStr HKCU "${ARP}" "DisplayName" "${APP}"
+    WriteRegStr HKCU "${ARP}" "DisplayIcon" "$INSTDIR\Prism.exe,0"
+    WriteRegStr HKCU "${ARP}" "Publisher" "${VENDOR}"
+    IfErrors failed
+  linksDone:
   System::Call 'kernel32::CloseHandle(p $AppMutex)'
   Goto done
   failed:
@@ -222,13 +238,13 @@ SectionEnd
 Section "Uninstall"
   !insertmacro Preflight "un."
   SetOutPath "$TEMP"
+  ExecWait '"$INSTDIR\Prism.exe" --uninstall-links' $0
+  ClearErrors
   ; Build-time list of exact payload paths and empty directories, bottom up.
   !include "${STAGE}\..\files.nsh"
   ; RMDir intentionally leaves directories containing user files in place.
   ClearErrors
   IfFileExists "$INSTDIR\Prism.exe" failed
-  Delete "$DESKTOP\${APP}.lnk"
-  Delete "$SMPROGRAMS\${APP}.lnk"
   Delete "$INSTDIR\${MARKER}"
   Delete "$INSTDIR\Uninstall.exe"
   DeleteRegKey HKCU "${ARP}"

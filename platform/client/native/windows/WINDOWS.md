@@ -24,25 +24,49 @@ prism.ico
 
 ```powershell
 $tools = Join-Path (Split-Path -Parent (Get-Location).Path) '.prism-win-267'
-$out = Join-Path (Split-Path -Parent (Get-Location).Path) 'OpenCode-Prism-2.6.8-windows-x64-setup.exe'
-pwsh -NoProfile -File .\platform\client\native\windows\package.ps1 -Tools $tools -Output $out -ClientVersion 2.6.8 -Channel stable -ReleasePublicKey .\release-public.pem
+$out = Join-Path (Split-Path -Parent (Get-Location).Path) 'OpenCode-Prism-2.6.9-windows-x64-setup.exe'
+pwsh -NoProfile -File .\platform\client\native\windows\package.ps1 -Tools $tools -Output $out -ClientVersion 2.6.9 -Channel stable -ReleasePublicKey .\release-public.pem
 if ($LASTEXITCODE -ne 0) { throw "打包失败，退出码 $LASTEXITCODE" }
 ```
 
 把示例路径换成管理员分发的发布公钥（PEM SPKI，RSA 2048 至 4096 位）。没有公钥时可省略 `-ReleasePublicKey` 做本机试用。这样的安装包能显示版本提示，无法下载安装更新，需要手动换成带公钥的包才能接收后续升级。
 
-`-ClientVersion` 默认 `2.6.8`，与上游桌面和 CLI 版本独立。版本格式为三段十进制数，每段 0 至 65534，同一通道发布新包必须递增。`-Channel` 取 `stable`（默认）或 `beta`。脚本读取 `desktop\opencode-cli.version`，核对 `opencode-cli.exe --version`、仓库根 `package.json` 的版本和 Bun 版本，再编译 `Prism.cs`、`Login.cs`、`Managed.cs` 和自动生成的 `Build.cs`，将 WPF 页面 `Login.xaml` 作为资源嵌入 `Prism.exe`。CLI 的版本检查也会写日志，脚本为它单独设置 XDG 目录。每次构建都会打印并保留 `STAGE=<Tools>\build-<GUID>\stage`，可直接运行该目录的 `Prism.exe` 验证。`files.nsh` 与 `stage` 同级，按构建时的实际清单逐一卸载文件、移除空目录。成功后核对终端的 `OUTPUT` 和 `SHA256`。
+`-ClientVersion` 默认 `2.6.9`，与上游桌面和 CLI 版本独立。版本格式为三段十进制数，每段 0 至 65534，同一通道发布新包必须递增。`-Channel` 取 `stable`（默认）或 `beta`。脚本读取 `desktop\opencode-cli.version`，核对 `opencode-cli.exe --version`、仓库根 `package.json` 的版本和 Bun 版本，再编译 `Prism.cs`、`Login.cs`、`Managed.cs`、`Branding.cs`、`IconFile.cs` 和自动生成的 `Build.cs`，将 WPF 页面 `Login.xaml` 作为资源嵌入 `Prism.exe`。CLI 的版本检查也会写日志，脚本为它单独设置 XDG 目录。直接运行 `package.ps1` 默认会打印并保留 `STAGE=<Tools>\build-<GUID>\stage`，可直接运行该目录的 `Prism.exe` 验证。`files.nsh` 与 `stage` 同级，按构建时的实际清单逐一卸载文件、移除空目录。成功后核对终端的 `OUTPUT` 和 `SHA256`。
 
-`desktop` 会整体打包，只能放解压出的官方程序文件。平台代码通过 `package.ps1` 的 `$sources` 白名单复制，包含 `client\oauth.ts`、账号与模型接入、原生启动器和插件。新版安装包不再带本机演示服务。请检查 `stage` 中没有服务端源码、个人账号文件、平台数据库、私钥或构建机上的配置。打包脚本不执行 Windows Authenticode 签名。每次重打包都要重新核对成品哈希。
+`desktop` 请使用官方解压目录。`preset.ps1` 的 `Get-PrismDesktopFiles` 与 `Get-PrismClientFiles` 分别列出上游运行时和平台源码，包含 `client\oauth.ts`、账号与模型接入、原生启动器和插件。新版安装包不再带本机演示服务。请检查 `stage` 中没有服务端源码、个人账号文件、平台数据库、私钥或构建机上的配置。打包脚本不执行 Windows Authenticode 签名。每次重打包都要重新核对成品哈希。
 
 先按[平台登录与授权说明](../../../README.md#登录与授权)部署支持授权码和 PKCE 的服务端与控制台，再分发客户端。GitHub 和通用 OAuth 2.0 的应用凭据只在控制台配置。增删或启停快捷登录方式无需重打客户端。浏览器回调使用本机随机端口，无需注册自定义 URI 协议。
 
+## 品牌安装包
+
+管理员在后台保存品牌和打包配置后，导出 `preset.json`。文件带有唯一品牌标识、展示信息、服务地址、地址修改策略、模板与快捷操作开关、彩色图标、版本和通道。它会包含部署地址，请勿提交到仓库。打包时直接读取文件，不连接平台。可按以下命令构建。
+
+```powershell
+$win = '.\platform\client\native\windows'
+& "$win\package.ps1" -Tools $tools -Preset D:\Exports\preset.json -Output $out -ReleasePublicKey D:\Signing\release-public.pem
+```
+
+预置配置内的版本和通道作为默认值，命令行额外指定时必须相符。需要签名时调用 `publish.ps1`，同时提供 `-Preset`、`-ClientVersion`、`-Channel`、`-PrivateKey`、`-ReleaseDirectory` 和 `-Tools`。两个脚本均可用 `-WorkDirectory` 指定临时构建目录。请在构建完成后收好安装程序和公钥，及时清理临时目录内的打包配置。
+
+## 交付离线工具包
+
+在干净的 Windows x64 构建机上执行以下命令。使用干净的官方 PowerShell x64 分发目录作为 `-PowerShellHome` 时，生成的工具包将附带便携 PowerShell。省略此参数时，离线机器需事先装好 PowerShell 7.2 或更高版本。
+
+```powershell
+& "$win\New-OfflineKit.ps1" -Tools $tools -Output D:\Exports\prism-windows-x64-kit.zip -PowerShellHome $PSHOME
+```
+
+始终使用新的输出文件名或目录。工具包按白名单打包上游运行时、Bun、NSIS、启动器与插件源码、签名脚本和节点脚本。不要把私钥、节点令牌或客户配置放在构建工具目录中。通过受控渠道将 ZIP 和 SHA-256 交付给管理员。服务器提供工具包下载的配置见[客户端管理](../../../CLIENT_MANAGEMENT.md)。
+
+离线机器应在校验哈希后将 ZIP 解压到本机短路径，在工具包根目录放入导出的 `preset.json`，双击 `Build.cmd`。成功后在 `output\<通道>-<版本>` 中核对带品牌名的安装程序及哈希。使用 PowerShell 运行工具包根目录 `Build.ps1 -PrivateKey <离线私钥文件>` 时会另行生成可供审批的签名版本清单。详细操作见[离线说明](kit/README.md)。
+
 ## 品牌、配置与升级
 
-- 启动时从上次保存的平台地址获取品牌、公告与版本信息。换地址后立即清空原品牌，点击「检查更新」或「在浏览器中登录」时才请求新服务。仅接受 HTTPS 和回环 HTTP，拒绝跳转。服务不可用时仍保留登录入口。图标限同源 PNG，最大 128 KiB，宽高均不超过 1024 像素。远程品牌只影响展示，不改变安装目录、数据位置、升级密钥或账号归属。
+- 首次启动先显示预置品牌，后续优先显示该服务地址的有效缓存，再由服务端刷新。允许用户修改地址时优先沿用已保存的地址。服务端不可用时保留登录入口。图标限同源静态 PNG，最大 128 KiB，宽高均不超过 1024 像素。安装器优先使用独立软件图标，再尝试登录 Logo，最后使用工具目录的 `prism.ico`。
 - 使用[离线发布工具](../../../release.ts)签署最终安装包的版本、通道、长度和 SHA-256。如有 Windows Authenticode 签名流程，先完成 Authenticode 签名再生成发布清单。只把公钥交给打包脚本和服务端，私钥留在受控签名机。轮换公钥时，可在过渡版本里嵌入新公钥，用旧私钥签署该版本并完成分发，再在服务端切换到新公钥。
-- 登录页只提示本通道的更高版本。关闭更新检查后，手动点击会显示管理员已关闭。用户点击「下载并安装」并确认后，客户端从同一平台下载，允许取消，最多接收 1 GiB。依次验证清单签名、文件长度、SHA-256 和安装器的产品名、版本及通道。通过后退出启动器，打开安装向导。无需在工作中的对话里强制重启。
-- 安装包使用本目录的 `setup.nsi`，产品名固定为 `OpenCode Prism`，版本资源的 `Comments` 为 `prism-windows-x64-v1/<通道>`。更改这些字段会被客户端拒绝。安装前请保留上一版安装包和工作区备份。遇到失败可继续使用原版本并联系管理员。
+- 登录页只提示本通道的更高版本。关闭更新检查后，手动点击会显示管理员已关闭。用户点击「下载并安装」并确认后，客户端从同一平台下载，允许取消，最多接收 1 GiB。依次验证清单签名、文件长度、SHA-256 和安装器的品牌标识、版本及通道。通过后退出启动器，打开安装向导。无需在工作中的对话里强制重启。
+- 通用包保留 `prism-windows-x64-v1/<通道>`。品牌包在安装器 `Comments` 中记录 `prism-windows-x64-v2/<通道>/<品牌标识>`，签名也包含品牌标识。首次从通用包切换到品牌包请手动安装。以后更改同一品牌的名称或图标时保持其标识稳定，更新安装程序时按标识匹配，避免跨品牌覆盖。
+- 安装后，同一品牌的在线配置可修改桌面和开始菜单的受管快捷方式、窗口图标及已安装应用的展示信息。安装程序与 EXE 内嵌图标在下次打包后变化。安装目录、卸载登记键和本地会话目录始终使用稳定标识。升级前请保留上一版安装包和工作区备份。
 
 ## 从零准备上游 2.6.7
 

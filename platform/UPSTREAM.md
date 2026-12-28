@@ -62,6 +62,15 @@ bash platform/sync-upstream.sh --from-origin --apply
 
 此模式直接信任 `origin/dev`，无法核实它与上游是否一致。若环境允许推送，可在第二条命令末尾加 `--push`，仅更新 `agent-platform`。云端若处于临时分支、浅克隆或无法访问标准 GitHub 远端，请在完整的本地克隆中运行。
 
+## 同步后复核品牌和打包
+
+品牌和构建逻辑仅放在 `platform/`。上游 Rust 桌面程序、CLI、Bun 版本和 Prism 客户端版本独立管理。上游代码不携带厂商名称、服务地址、图标或签名材料。
+
+1. 先用独立目录准备新版上游桌面运行时与 CLI。核对 [Windows 打包说明](client/native/windows/WINDOWS.md) 和 [文件清单](client/native/windows/preset.ps1)。新增依赖时更新清单，避免递归复制工具目录。核对桌面插件加载、主窗口图标和关闭流程。
+2. 通过 `New-OfflineKit.ps1` 重新生成工具包。同步更新在线节点和后台供下载的 ZIP。检查导出的 `schema` 与节点的预置配置格式，保留原数据库、品牌标识、安装标识、用户目录和原签名私钥。
+3. 在测试环境各构建一次通用包和品牌包。检查首屏、断网回退、品牌及快捷方式改名、会话目录、桌面授权、模型同步。对比网关首页、授权页和管理控制台的实时品牌。用测试通道打包并批准一个更高版本，确认错误品牌、通道和签名均不能更新。
+4. 服务端新增模块时同步核对 `deploy/Dockerfile`、`deploy/Dockerfile.dockerignore`、`portable/windows/build.ps1`，前端源文件变动后重建 `web/`。安装包、工具 ZIP、预置 JSON、构建节点凭据与本机配置只保存在仓库外。
+
 ## 同步被阻止时
 
 - 工作分支落后或分叉时，先执行 `git fetch origin`，再用 `git log --oneline --left-right HEAD...origin/agent-platform` 核对差异。仅落后时可用 `git merge --ff-only origin/agent-platform`。

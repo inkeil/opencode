@@ -7,10 +7,19 @@
   --color-emerald-800: #085b51;
   --color-emerald-50: #e6f6f1;
 }
+@theme inline {
+  --color-accent: var(--brand-line);
+  --color-accent-text: var(--brand-text);
+  --color-accent-soft: var(--brand-soft);
+}
 @layer base {
   :root {
     --brand: #335cff;
     --brand-ink: #fff;
+    --brand-light: color-mix(in srgb, var(--brand) 24%, white);
+    --brand-soft: color-mix(in srgb, var(--brand) 10%, white);
+    --brand-line: color-mix(in srgb, var(--brand) 50%, #162335);
+    --brand-text: color-mix(in srgb, var(--brand) 33%, #122132);
     color: #172934;
     background: #f5f7f9;
     font-synthesis: none;
@@ -36,7 +45,7 @@
     opacity: 0.55;
   }
   :focus-visible {
-    outline: 2px solid color-mix(in srgb, var(--brand), #172934 30%);
+    outline: 2px solid var(--brand-line);
     outline-offset: 3px;
   }
   input:not([type="checkbox"], [type="radio"]),
@@ -71,11 +80,11 @@
     width: 16px;
     height: 16px;
     flex-shrink: 0;
-    accent-color: var(--brand);
+    accent-color: var(--brand-line);
   }
   :is(input, textarea, select):focus {
     outline: none;
-    border-color: color-mix(in srgb, var(--brand), #172934 20%);
+    border-color: var(--brand-line);
     box-shadow: 0 0 0 3px color-mix(in srgb, var(--brand) 16%, transparent);
   }
   :is(input, textarea, select):disabled,
@@ -121,7 +130,7 @@
     width: 100%;
     height: 6px;
     border-radius: 8px;
-    accent-color: #078370;
+    accent-color: var(--brand-line);
     overflow: hidden;
     border: none;
   }
@@ -130,7 +139,7 @@
   }
   progress::-webkit-progress-value {
     border-radius: 8px;
-    background: #078370;
+    background: var(--brand-line);
   }
   :where(code) {
     overflow-wrap: anywhere;
@@ -156,7 +165,7 @@
     @apply text-slate-600 hover:bg-slate-100;
   }
   .btn-link {
-    @apply px-1 text-emerald-700 hover:text-emerald-900;
+    @apply px-1 text-accent-text hover:underline;
   }
   .btn-danger {
     @apply bg-red-600 text-white hover:bg-red-700;
@@ -191,8 +200,8 @@
   }
   .nav-item[aria-current] {
     @apply font-semibold;
-    background: color-mix(in srgb, var(--brand) 10%, white);
-    color: color-mix(in srgb, var(--brand) 35%, #172934);
+    background: var(--brand-soft);
+    color: var(--brand-text);
   }
   .nav-item svg {
     stroke-width: 1.7;
@@ -200,7 +209,7 @@
   .artwork {
     background:
       radial-gradient(ellipse at 70% 38%, color-mix(in srgb, var(--brand) 32%, #152b44), transparent 60%),
-      linear-gradient(135deg, color-mix(in srgb, var(--brand) 18%, #152b44), #062e30);
+      linear-gradient(135deg, color-mix(in srgb, var(--brand) 18%, #152b44), #08192d);
   }
 }
 @layer base {

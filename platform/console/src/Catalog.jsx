@@ -400,7 +400,7 @@ function Directory({ providers, open, related, onRemoved, access, filter, onFilt
                       <>
                         <td>
                           <div className="flex items-center gap-3">
-                            <span className="hidden rounded-lg bg-emerald-50 p-2 text-emerald-700 xl:block">
+                            <span className="hidden rounded-lg bg-accent-soft p-2 text-accent-text xl:block">
                               <Server size={17} />
                             </span>
                             <div>

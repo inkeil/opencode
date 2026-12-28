@@ -192,7 +192,7 @@
             <TextBox x:Name="Address" Style="{StaticResource Field}" Tag="https://prism.example.com"
                      AutomationProperties.Name="服务地址" InputMethod.IsInputMethodEnabled="False" MaxLength="2048"/>
             <StackPanel x:Name="StartPanel">
-              <TextBlock Text="请确认服务地址可信，授权后在此选择工作区。" TextWrapping="Wrap"
+              <TextBlock x:Name="ServerHint" Text="请确认服务地址可信，授权后在此选择工作区。" TextWrapping="Wrap"
                          FontSize="13" LineHeight="20" Foreground="{StaticResource Muted}" Margin="0,-6,0,12"/>
               <Button x:Name="Login" Style="{StaticResource Primary}" AutomationProperties.Name="在浏览器中登录">
                 <StackPanel Orientation="Horizontal">

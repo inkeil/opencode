@@ -61,11 +61,14 @@ public sealed class LoginPage {
     readonly TextBox address;
     readonly ComboBox spaces, models;
     readonly DispatcherTimer poll = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(800) };
+    readonly DispatcherTimer refresh = new DispatcherTimer { Interval = TimeSpan.FromMinutes(1) };
     Authorization authorization;
     Session session;
     CancellationTokenSource checking, downloading;
     Managed.Release release;
     Uri checkedServer;
+    Branding theme;
+    public Uri Server { get { return Service(address.Text.Trim()); } }
     internal Managed.Installer Update { get; private set; }
     bool busy, entering, cancelRequested, closeRequested;
 
@@ -81,20 +84,28 @@ public sealed class LoginPage {
         address = Part<TextBox>("Address");
         spaces = Part<ComboBox>("Spaces");
         models = Part<ComboBox>("Models");
-        address.Text = origin ?? "";
+        address.Text = Branding.Locked() ? Branding.Preset.origin : origin ?? "";
+        ApplyBrand(Branding.Load(Server));
+        var automatic = Server;
         Part<TextBlock>("CurrentVersion").Text = "v" + Build.Version + (Build.Channel == "beta" ? " · 测试版" : " · 稳定版");
         address.TextChanged += delegate {
             if (checking != null) checking.Cancel();
             checkedServer = null;
+            automatic = null;
             Part<Button>("CheckUpdate").IsEnabled = true;
             ApplyBrand(null);
             UpdateStatus("");
         };
-        Part<Button>("CheckUpdate").Click += delegate { Check(true); };
+        Part<Button>("CheckUpdate").Click += delegate { automatic = Server; Check(true); };
+        refresh.Tick += delegate {
+            if (automatic != null && automatic == Server && checking == null && downloading == null && !busy)
+                Check(false);
+        };
         Part<Button>("InstallUpdate").Click += async delegate { await Download(); };
         Part<Button>("CancelUpdate").Click += delegate { if (downloading != null) downloading.Cancel(); };
         window.ContentRendered += delegate {
             if (address.Text.Length == 0) address.Focus(); else Part<Button>("Login").Focus();
+            refresh.Start();
             Check(false);
         };
         window.Closing += (sender, e) => {
@@ -109,7 +120,7 @@ public sealed class LoginPage {
                 closeRequested = session == null;
             }
         };
-        window.Closed += delegate { poll.Stop(); if (checking != null) checking.Cancel(); };
+        window.Closed += delegate { refresh.Stop(); poll.Stop(); if (checking != null) checking.Cancel(); };
         poll.Tick += async delegate {
             if (authorization == null || busy) return;
             Countdown();
@@ -123,6 +134,7 @@ public sealed class LoginPage {
                 return;
             }
             address.Text = server;
+            automatic = Server;
             if (checkedServer != Service(server)) Check(false);
             await Send(new { action = "login", origin = server }, "正在准备浏览器登录…");
         };
@@ -161,7 +173,8 @@ public sealed class LoginPage {
         };
         Part<Button>("Enter").Click += async delegate {
             if (session == null || session.active == null || session.model == null) return;
-            await Send(new { action = "enter", email = session.email, space = session.active.id, model = session.model },
+            await Send(new { action = "enter", email = session.email, space = session.active.id, model = session.model,
+                display = theme == null ? null : new { theme.brand, theme.config } },
                 "正在连接 OpenCode…");
         };
     }
@@ -171,7 +184,7 @@ public sealed class LoginPage {
         return entering;
     }
 
-    static Uri Service(string value) {
+    internal static Uri Service(string value) {
         Uri uri;
         if (!Uri.TryCreate(value, UriKind.Absolute, out uri) || !uri.IsWellFormedOriginalString() ||
             uri.UserInfo != "" || uri.AbsolutePath != "/" || uri.Query != "" || uri.Fragment != "") return null;
@@ -195,20 +208,28 @@ public sealed class LoginPage {
         return text.Substring(0, Char.IsHighSurrogate(text[limit - 1]) ? limit - 1 : limit) + "…";
     }
 
-    void ApplyBrand(Managed.Bootstrap data) {
+    void ApplyBrand(Branding data) {
+        theme = data;
+        address.IsReadOnly = Branding.IsHome(Server) &&
+            (!Branding.Preset.allowServerChange || (data != null && data.config.allowServerChange == false));
+        Part<TextBlock>("ServerHint").Text = address.IsReadOnly ?
+            "服务地址由管理员指定。请在浏览器中登录后选择工作区。" : "请确认服务地址可信，授权后在此选择工作区。";
         var brand = data == null ? null : data.brand;
         var name = brand == null ? "" : Display(brand.name, 48);
         var subtitle = brand == null ? "" : Display(brand.subtitle, 90);
         var announcement = data == null ? "" : Display(data.config.announcement, 400);
-        window.Title = name.Length == 0 || name == "OpenCode Prism" ? "OpenCode Prism" : name + " · OpenCode Prism";
+        window.Title = name.Length == 0 ? "OpenCode Prism" :
+            Branding.IsHome(Server) || name == "OpenCode Prism" ? name : name + " · OpenCode Prism";
         Part<TextBlock>("BrandName").Text = name.Length == 0 ? "OpenCode Prism" : name;
         Part<TextBlock>("BrandSubtitle").Text = subtitle;
         Part<TextBlock>("BrandSubtitle").Visibility = subtitle.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
         Part<TextBlock>("Announcement").Text = announcement;
         Part<Border>("Notice").Visibility = announcement.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
-        Part<Image>("BrandLogo").Source = null;
-        Part<Image>("BrandLogo").Visibility = Visibility.Collapsed;
-        Part<Border>("DefaultLogo").Visibility = Visibility.Visible;
+        var mark = data == null ? null : data.Logo;
+        window.Icon = data == null ? null : data.Icon;
+        Part<Image>("BrandLogo").Source = mark;
+        Part<Image>("BrandLogo").Visibility = mark == null ? Visibility.Collapsed : Visibility.Visible;
+        Part<Border>("DefaultLogo").Visibility = mark == null ? Visibility.Visible : Visibility.Collapsed;
         var accent = brand == null ? "" : brand.accent ?? "";
         var fill = Regex.IsMatch(accent, @"\A#[a-fA-F0-9]{6}\z") ?
             (Color)ColorConverter.ConvertFromString(accent) : Color.FromRgb(32, 33, 36);
@@ -239,8 +260,9 @@ public sealed class LoginPage {
         UpdateStatus(manual ? "正在检查更新…" : "");
         try {
             var data = await Task.Run(() => Managed.Fetch(origin, cancel.Token));
+            var appearance = await Task.Run(() => Branding.Refresh(origin, data, cancel.Token));
             if (cancel.IsCancellationRequested) return;
-            ApplyBrand(data);
+            ApplyBrand(appearance);
             var item = data.update;
             if (!data.config.checkUpdates) UpdateStatus(manual ? "管理员已关闭更新检查。" : "");
             else if (!Managed.Newer(item)) UpdateStatus(manual ? "当前通道没有新版本。" : "");
@@ -254,14 +276,6 @@ public sealed class LoginPage {
                     UpdateStatus("更新签名或发布信息无效。已阻止下载，请联系管理员。");
                 }
             }
-            if (data.brand == null || String.IsNullOrEmpty(data.brand.logoUrl)) return;
-            try {
-                var image = await Task.Run(() => Managed.Logo(origin, data.brand.logoUrl, cancel.Token));
-                if (cancel.IsCancellationRequested) return;
-                Part<Image>("BrandLogo").Source = image;
-                Part<Image>("BrandLogo").Visibility = Visibility.Visible;
-                Part<Border>("DefaultLogo").Visibility = Visibility.Collapsed;
-            } catch (Exception) { } // Keep the local mark when a remote image is unavailable.
         } catch (Exception) {
             if (!cancel.IsCancellationRequested) {
                 checkedServer = null;
@@ -281,7 +295,7 @@ public sealed class LoginPage {
         var item = release;
         if (busy || authorization != null || downloading != null || item == null || origin == null || origin != checkedServer)
             return;
-        string prompt = "从 " + origin.Authority + " 下载 OpenCode Prism v" + item.version +
+        string prompt = "从 " + origin.Authority + " 下载 " + window.Title + " v" + item.version +
             "（约 " + Math.Ceiling(item.size / 1048576.0) + " MB）？\n\n校验通过后将退出客户端并启动安装向导。安装后需重新授权。";
         if (MessageBox.Show(window, prompt, "确认更新", MessageBoxButton.OKCancel,
             MessageBoxImage.Question, MessageBoxResult.Cancel) != MessageBoxResult.OK) return;

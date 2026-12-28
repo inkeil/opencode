@@ -9,6 +9,7 @@
 !identity.ts
 !cas.ts
 !management.ts
+!builds.ts
 !release.ts
 !provider.ts
 !catalog.ts

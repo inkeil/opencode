@@ -12,5 +12,8 @@ apikey.txt
 *.p12
 releases/
 *.release.pub
+*.worker.token
+preset.json
+prism-windows-x64-kit.zip
 postgres.url
 postgres.password

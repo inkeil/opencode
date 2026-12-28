@@ -19,16 +19,25 @@ static class Managed {
     }
 
     public sealed class Brand {
+        public string id { get; set; }
         public string name { get; set; }
         public string subtitle { get; set; }
         public string logoUrl { get; set; }
+        public string iconUrl { get; set; }
+        public string vendor { get; set; }
+        public string copyright { get; set; }
         public string accent { get; set; }
     }
     public sealed class Configuration {
         public string announcement { get; set; }
         public bool checkUpdates { get; set; }
+        public bool? allowServerChange { get; set; }
+        public bool? showTemplates { get; set; }
+        public bool? showQuickStart { get; set; }
+        public bool? colorIcons { get; set; }
     }
     public sealed class Release {
+        public string brand { get; set; }
         public string channel { get; set; }
         public string version { get; set; }
         public string notes { get; set; }
@@ -43,7 +52,7 @@ static class Managed {
         public Release update { get; set; }
     }
 
-    internal const string Product = "prism-windows-x64-v1";
+    internal static string Product { get { return Branding.Preset == null ? "prism-windows-x64-v1" : "prism-windows-x64-v2"; } }
 
     static Uri Asset(Uri origin, string kind, string value) {
         // Exactly one URL-safe identifier. No userinfo, query, path traversal or redirects.
@@ -89,7 +98,7 @@ static class Managed {
 
     public static Bootstrap Fetch(Uri origin, CancellationToken stop) {
         var url = new Uri(origin, "/api/client/bootstrap?platform=windows&arch=x64&channel=" +
-            Build.Channel + "&version=" + Build.Version);
+            Build.Channel + "&version=" + Build.Version + (Branding.Preset == null ? "" : "&brand=" + Build.BrandId));
         using (var data = new MemoryStream()) {
             Read(url, data, 65536, stop);
             var json = new JavaScriptSerializer { MaxJsonLength = 65536, RecursionLimit = 10 };
@@ -99,11 +108,16 @@ static class Managed {
         }
     }
 
-    public static BitmapImage Logo(Uri origin, string source, CancellationToken stop) {
+    public static byte[] ImageBytes(Uri origin, string source, CancellationToken stop) {
         using (var data = new MemoryStream()) {
             Read(Asset(origin, "logo", source), data, 131072, stop);
-            var bytes = data.GetBuffer();
-            if (data.Length < 33 || BitConverter.ToString(bytes, 0, 16) != "89-50-4E-47-0D-0A-1A-0A-00-00-00-0D-49-48-44-52")
+            return data.ToArray();
+        }
+    }
+
+    public static BitmapImage Decode(byte[] bytes) {
+        using (var data = new MemoryStream(bytes)) {
+            if (bytes.Length > 131072 || data.Length < 33 || BitConverter.ToString(bytes, 0, 16) != "89-50-4E-47-0D-0A-1A-0A-00-00-00-0D-49-48-44-52")
                 throw new InvalidDataException();
             for (int i = 16; i <= 20; i += 4) {
                 int dimension = IPAddress.NetworkToHostOrder(BitConverter.ToInt32(bytes, i));
@@ -122,6 +136,7 @@ static class Managed {
 
     public static bool Newer(Release item) {
         if (item == null || item.channel != Build.Channel || item.version == null ||
+            item.brand != (Branding.Preset == null ? null : Build.BrandId) ||
             !Regex.IsMatch(item.version, @"\A(?:0|[1-9][0-9]{0,4})(?:\.(?:0|[1-9][0-9]{0,4})){2}\z")) return false;
         var version = new Version(item.version);
         return version.Major <= 65534 && version.Minor <= 65534 && version.Build <= 65534 &&
@@ -129,12 +144,14 @@ static class Managed {
     }
 
     public static Uri Verify(Uri origin, Release item) {
-        if (!Newer(item) || item.size < 1 || item.size > 1073741824 ||
+        if (!Newer(item) || (Branding.Preset != null && !Branding.IsHome(origin)) ||
+            item.size < 1 || item.size > 1073741824 ||
             !Regex.IsMatch(item.sha256 ?? "", @"\A[0-9a-fA-F]{64}\z") ||
             String.IsNullOrEmpty(item.signature) || item.signature.Length > 700 || Build.Modulus.Length == 0)
             throw new InvalidDataException();
         var url = Asset(origin, "download", item.url);
-        string text = String.Join("\n", Product, item.channel, item.version,
+        var product = Branding.Preset == null ? Product : Product + "\n" + Build.BrandId;
+        string text = String.Join("\n", product, item.channel, item.version,
             item.size.ToString(CultureInfo.InvariantCulture), item.sha256.ToLowerInvariant());
         using (var key = RSA.Create()) {
             key.ImportParameters(new RSAParameters {
@@ -168,8 +185,9 @@ static class Managed {
                     if (!String.Equals(actual, item.sha256, StringComparison.OrdinalIgnoreCase)) throw new InvalidDataException();
                 }
                 var info = FileVersionInfo.GetVersionInfo(path);
-                if (info.ProductName != "OpenCode Prism" || info.ProductVersion != item.version ||
-                    info.Comments != Product + "/" + Build.Channel) throw new InvalidDataException();
+                if ((Branding.Preset == null && info.ProductName != "OpenCode Prism") || info.ProductVersion != item.version ||
+                    info.Comments != Product + "/" + Build.Channel + (Branding.Preset == null ? "" : "/" + Build.BrandId))
+                    throw new InvalidDataException();
                 stop.ThrowIfCancellationRequested();
             } catch {
                 Dispose();

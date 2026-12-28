@@ -11,12 +11,16 @@ type Input = Record<string, unknown>
 const home = Bun.env.PRISM_HOME!
 const desktop = Bun.env.PRISM_DESKTOP!
 const addressFile = join(home, "address.txt")
-const fallback = "http://127.0.0.1:8787"
+const fallback = address(Bun.env.PRISM_DEFAULT_ORIGIN || "http://127.0.0.1:8787")
+const fixed = Bun.env.PRISM_FIXED_ORIGIN === "1"
+const brandID = Bun.env.PRISM_BRAND_ID
+let appearance: ReturnType<typeof policy>
 const state: { service?: Service; next?: Service; returning?: boolean } = {}
 let flow: ReturnType<typeof authorize> | undefined
 nativeSession(fallback)
 
 function lastAddress() {
+  if (fixed) return fallback
   try {
     return address(readFileSync(addressFile, "utf8").trim())
   } catch {
@@ -40,6 +44,7 @@ async function signOut() {
     await logout()
   } finally {
     // Always drop the local token, including when the server is unreachable.
+    appearance = undefined
     nativeSession(fallback)
   }
 }
@@ -84,11 +89,13 @@ async function command(input: Input) {
   if (input.action === "login") {
     if (saved()) throw new ClientError("请先退出当前账户")
     if (typeof input.origin !== "string") throw new ClientError("请填写服务地址")
+    if (fixed && address(input.origin) !== fallback) throw new ClientError("服务地址由管理员指定")
     await cancel()
     nativeSession(input.origin)
     flow = authorize(origin)
     return { authorization: { url: flow.url, expires: flow.expires } }
   }
+  if (input.action === "enter") appearance = policy(input.display)
   if (input.action !== "poll") return { data: await account(input) }
   if (!flow) throw new ClientError("登录请求已失效，请重新登录")
   const pending = flow
@@ -142,6 +149,21 @@ async function run() {
   }
 }
 
+function policy(input: unknown) {
+  if (!input || typeof input !== "object") return
+  const { brand, config } = input as { brand?: Input; config?: Input }
+  if (brandID && origin === fallback && brand?.id !== brandID) return
+  if (typeof brand?.name !== "string" || !brand.name.trim() || brand.name.length > 36 ||
+    typeof brand.accent !== "string" || !/^#[\da-f]{6}$/i.test(brand.accent) ||
+    (brand.subtitle != null && (typeof brand.subtitle !== "string" || brand.subtitle.length > 90)) ||
+    !config || (config.announcement != null && (typeof config.announcement !== "string" || config.announcement.length > 300)) ||
+    ["showTemplates", "showQuickStart", "colorIcons"].some((key) => typeof config[key] !== "boolean")) return
+  return {
+    name: brand.name, accent: brand.accent, subtitle: brand.subtitle || "", announcement: config.announcement || "",
+    templates: config.showTemplates, quickStart: config.showQuickStart, colorIcons: config.colorIcons,
+  }
+}
+
 // Public display preferences use a separate request. Never send platform tokens or trigger model refresh.
 async function display(server: string) {
   const response = await fetch(server + "/api/client/bootstrap", { redirect: "error", signal: AbortSignal.timeout(5000) })
@@ -153,14 +175,9 @@ async function display(server: string) {
     chunks.push(chunk)
   }
   const { brand, config } = JSON.parse(Buffer.concat(chunks).toString("utf8"))
-  if (typeof brand?.name !== "string" || !brand.name.trim() || brand.name.length > 36 ||
-    typeof brand.accent !== "string" || !/^#[\da-f]{6}$/i.test(brand.accent) ||
-    typeof config?.announcement !== "string" || config.announcement.length > 300 ||
-    ["showTemplates", "showQuickStart", "colorIcons"].some((key) => typeof config[key] !== "boolean")) return
-  return {
-    name: brand.name, accent: brand.accent, announcement: config.announcement,
-    templates: config.showTemplates, quickStart: config.showQuickStart, colorIcons: config.colorIcons,
-  }
+  if (typeof config?.announcement !== "string") return
+  const view = policy({ brand, config })
+  return view ? { view, brand, config } : undefined
 }
 
 async function showWorkspace(service: Service) {
@@ -189,8 +206,16 @@ async function showWorkspace(service: Service) {
           { headers: { "Cache-Control": "no-store" } })
       const input = await req.json().catch(() => null)
       if (!input) return result(undefined, "请求无效")
-      if (input.action === "display")
-        return Response.json({ display: await display(endpoint).catch(() => undefined) }, { headers: { "Cache-Control": "no-store" } })
+      if (input.action === "display") {
+        if (!input.cached) {
+          const next = await display(endpoint).catch(() => undefined)
+          if (next && app?.exitCode === null && !state.returning) {
+            appearance = next.view
+            console.log("DISPLAY " + JSON.stringify({ brand: next.brand, config: next.config }))
+          }
+        }
+        return Response.json({ display: appearance }, { headers: { "Cache-Control": "no-store" } })
+      }
       if (busy || state.next || state.returning) return result(undefined, "切换中，请先关闭原工作区窗口")
       busy = true
       try {
@@ -222,6 +247,7 @@ async function showWorkspace(service: Service) {
       stdout: "ignore",
       stderr: "ignore",
     })
+    console.log("WINDOW " + app.pid)
     if ((await app.exited) !== 0) throw Error("Desktop unavailable")
   } finally {
     bridge.stop(true)

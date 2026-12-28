@@ -40,6 +40,7 @@ const keys: Record<Table, string> = {
   cas_sessions: "hash",
   client_settings: "slot",
   client_releases: "channel,version",
+  client_builds: "id",
   client_passes: "id",
   keys: "id",
   providers: "name",
@@ -144,7 +145,19 @@ export async function transfer(source: Backend, target: Backend, backup: boolean
         const fields = await columns(target, table)
         const origin = await columns(source, table)
         // Read-only backups may predate model profiles or external sign-in.
-        if (["model_profiles", "login_providers", "login_identities", "cas_sessions", "client_settings", "client_releases"].includes(table) && !origin.length) continue
+        if (
+          [
+            "model_profiles",
+            "login_providers",
+            "login_identities",
+            "cas_sessions",
+            "client_settings",
+            "client_releases",
+            "client_builds",
+          ].includes(table) &&
+          !origin.length
+        )
+          continue
         if (!fields.length || origin.length !== fields.length || !fields.every((k) => origin.includes(k))) throw Error()
         const input = await scan(source, table, fields, target)
         const output = await scan(target, table, fields)

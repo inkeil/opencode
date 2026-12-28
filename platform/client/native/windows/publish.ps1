@@ -7,10 +7,23 @@ param(
     [Parameter(Mandatory)][string]$ReleaseDirectory,
     [ValidateSet('stable', 'beta')][string]$Channel = 'stable',
     [string]$Notes,
+    [string]$Preset,
+    [string]$WorkDirectory,
     [switch]$AutoPublish
 )
 $ErrorActionPreference = 'Stop'
 $Channel = $Channel.ToLowerInvariant()
+. "$PSScriptRoot\preset.ps1"
+$app = 'OpenCode Prism'
+$branding = @()
+$signature = "prism-windows-x64-v1/$Channel"
+if ($Preset) {
+    $settings = Read-PrismPreset $Preset
+    if ($settings.version -cne $ClientVersion -or $settings.channel -cne $Channel) { throw '打包配置与签名请求不匹配。' }
+    $app = $settings.brand.name
+    $signature = "prism-windows-x64-v2/$Channel/$($settings.brand.id)"
+    $branding = @('--brand', $settings.brand.id)
+}
 $target = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($ReleaseDirectory)
 $key = (Get-Item -LiteralPath $PrivateKey).FullName
 $toolsRoot = (Get-Item -LiteralPath $Tools).FullName
@@ -25,7 +38,8 @@ if (Test-Path -LiteralPath (Join-Path $target "$Channel-$ClientVersion.json")) {
 }
 
 # Only the public key enters the compiler. Keep the signed feed outside the build and key directories.
-$work = Join-Path $toolsRoot ('release-' + [guid]::NewGuid().ToString('N'))
+$workspace = if ($WorkDirectory) { $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($WorkDirectory) } else { $toolsRoot }
+$work = Join-Path $workspace ('release-' + [guid]::NewGuid().ToString('N'))
 $null = [IO.Directory]::CreateDirectory($work)
 $public = Join-Path $work 'release-public.pem'
 $setup = Join-Path $work "Prism-$ClientVersion-$Channel.exe"
@@ -40,13 +54,14 @@ try {
     $pem = $null
     $rsa.Dispose()
 }
-& "$PSScriptRoot\package.ps1" -Tools $toolsRoot -Output $setup -Channel $Channel -ClientVersion $ClientVersion -ReleasePublicKey $public
+& "$PSScriptRoot\package.ps1" -Tools $toolsRoot -Output $setup -Channel $Channel -ClientVersion $ClientVersion -ReleasePublicKey $public -Preset $Preset -WorkDirectory $workspace
 $pe = [Diagnostics.FileVersionInfo]::GetVersionInfo($setup)
-if ($pe.ProductName -cne 'OpenCode Prism' -or $pe.ProductVersion -cne $ClientVersion -or $pe.Comments -cne "prism-windows-x64-v1/$Channel") {
+if ($pe.ProductName -cne $app -or $pe.ProductVersion -cne $ClientVersion -or $pe.Comments -cne $signature) {
     throw '安装包标识、版本或通道与发布请求不符。'
 }
 $release = [IO.Path]::GetFullPath("$PSScriptRoot\..\..\..\release.ts")
 $options = @('--file', $setup, '--key', $key, '--version', $ClientVersion, '--channel', $Channel, '--dir', $target)
+$options += $branding
 if ($Notes) { $options += @('--notes', $Notes) }
 if ($AutoPublish) { $options += '--publish' }
 & "$toolsRoot\bun.exe" --no-env-file $release @options

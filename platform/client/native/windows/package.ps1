@@ -2,9 +2,11 @@
 param(
     [Parameter(Mandatory)][string]$Tools,
     [Parameter(Mandatory)][string]$Output,
-    [string]$ClientVersion = '2.6.8',
+    [string]$ClientVersion = '2.6.9',
     [ValidateSet('stable', 'beta')][string]$Channel = 'stable',
-    [string]$ReleasePublicKey
+    [string]$ReleasePublicKey,
+    [string]$Preset,
+    [string]$WorkDirectory
 )
 
 $ErrorActionPreference = 'Stop'
@@ -12,7 +14,9 @@ if (-not $IsWindows -or -not [Environment]::Is64BitOperatingSystem) {
     throw '请在 Windows x64 上运行打包脚本。'
 }
 
+. "$PSScriptRoot\preset.ps1"
 $Tools = (Get-Item -LiteralPath $Tools).FullName
+$workspace = if ($WorkDirectory) { $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($WorkDirectory) } else { $Tools }
 $Output = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Output)
 $platform = [IO.Path]::GetFullPath("$PSScriptRoot\..\..\..")
 $desktop = Join-Path $Tools 'desktop'
@@ -24,13 +28,12 @@ $license = Join-Path $Tools 'BUN-LICENSE.md'
 $launcher = Join-Path $PSScriptRoot 'Prism.cs'
 $login = Join-Path $PSScriptRoot 'Login.cs'
 $managed = Join-Path $PSScriptRoot 'Managed.cs'
+$branding = Join-Path $PSScriptRoot 'Branding.cs'
+$encoder = Join-Path $PSScriptRoot 'IconFile.cs'
 $xaml = Join-Path $PSScriptRoot 'Login.xaml'
 $setup = Join-Path $PSScriptRoot 'setup.nsi'
-$sources = @(
-    'client\account.ts', 'client\oauth.ts', 'client\opencode.ts', 'client\variants\index.js', 'client\office\index.js'
-    'client\native\main.ts', 'client\native\layout.ts'
-    'client\native\rune\init.js', 'client\native\rune\layout.js', 'client\native\rune\plugin.toml'
-)
+$sources = Get-PrismClientFiles
+$runtime = Get-PrismDesktopFiles $desktop
 
 if ([IO.Path]::GetExtension($Output) -ne '.exe' -or
     $Output.StartsWith("$desktop\", [StringComparison]::OrdinalIgnoreCase) -or
@@ -38,9 +41,8 @@ if ([IO.Path]::GetExtension($Output) -ne '.exe' -or
     throw '请在桌面端源文件夹之外指定独立的 .exe 输出文件。'
 }
 $inputs = @(
-    $csc, $nsis, $icon, $bun, $license, $launcher, $login, $managed, $xaml, $setup
-    "$desktop\opencode-desktop.exe", "$desktop\opencode-desktop.dll", "$desktop\opencode-cli.exe"
-    "$desktop\opencode-cli.version", "$desktop\LICENSE", "$desktop\THIRD_PARTY_NOTICES.md"
+    $csc, $nsis, $icon, $bun, $license, $launcher, $login, $managed, $xaml, $setup, $branding, $encoder
+    foreach ($path in $runtime) { Join-Path $desktop $path }
     foreach ($path in $sources) { Join-Path $platform $path }
 )
 foreach ($path in $inputs) {
@@ -61,6 +63,16 @@ if ($package.version -and $package.version -ne $version) {
 
 # Keep the distribution version and update trust anchor independent of the bundled OpenCode CLI.
 $Channel = $Channel.ToLowerInvariant()
+$settings = $null
+if ($Preset) {
+    $settings = Read-PrismPreset $Preset
+    if (($PSBoundParameters.ContainsKey('ClientVersion') -and $ClientVersion -cne $settings.version) -or
+        ($PSBoundParameters.ContainsKey('Channel') -and $Channel -cne $settings.channel)) {
+        throw '打包版本或通道与预置配置不一致。'
+    }
+    $ClientVersion = $settings.version
+    $Channel = $settings.channel
+}
 if ($ClientVersion -notmatch '\A(?:0|[1-9][0-9]{0,4})(?:\.(?:0|[1-9][0-9]{0,4})){2}\z' -or
     ($ClientVersion.Split('.') | Where-Object { [int]$_ -gt 65534 })) {
     throw '客户端版本必须是三段数字，例如 2.6.8，每段最大 65534。'
@@ -87,7 +99,7 @@ if ($ReleasePublicKey) {
 }
 
 # The CLI writes a log even for --version. Keep that state outside the payload.
-$build = Join-Path $Tools ('build-' + [guid]::NewGuid().ToString('N'))
+$build = Join-Path $workspace ('build-' + [guid]::NewGuid().ToString('N'))
 $stage = Join-Path $build 'stage'
 $null = [IO.Directory]::CreateDirectory($stage)
 Write-Host "STAGE=$stage"
@@ -124,22 +136,64 @@ if ($package.packageManager -match '^bun@(\d+\.\d+\.\d+)' -and $bunVersion -ne $
 }
 
 Write-Host "Prism $ClientVersion ($Channel) / OpenCode $version / Bun $bunVersion"
+$app = $vendor = $copyright = 'OpenCode Prism'
+$brandId = $embedded = ''
+$signature = "prism-windows-x64-v1/$Channel"
+if ($settings) {
+    $app = $settings.brand.name
+    $vendor = if ($settings.brand.vendor) { $settings.brand.vendor } else { $app }
+    $copyright = if ($settings.brand.copyright) { $settings.brand.copyright } else { $vendor }
+    $brandId = $settings.brand.id
+    $signature = "prism-windows-x64-v2/$Channel/$brandId"
+    $json = ConvertTo-Json -InputObject $settings -Depth 6 -Compress
+    $embedded = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($json))
+    if ($settings.logo -or $settings.icon) {
+        & $csc /nologo /target:library /platform:x64 /codepage:65001 /r:System.Drawing.dll "/out:$build\encoder.dll" $encoder
+        if ($LASTEXITCODE -ne 0) { throw '图标转换工具编译失败。' }
+        $converter = [Reflection.Assembly]::Load([IO.File]::ReadAllBytes("$build\encoder.dll")).GetType('IconFile')
+        $icon = "$build\brand.ico"
+        # Validate both resources. A separate icon overrides the login logo.
+        foreach ($image in $settings.logo,$settings.icon) {
+            if (!$image) { continue }
+            $png = [Convert]::FromBase64String($image.Split(',')[1])
+            [IO.File]::WriteAllBytes($icon, $converter::FromPng($png))
+        }
+    }
+}
+@"
+!define APP "$app"
+!define BRAND_ID "$brandId"
+!define VENDOR "$vendor"
+!define COPYRIGHT "$copyright"
+!define SIGNATURE_ID "$signature"
+"@ | Set-Content -LiteralPath "$build\brand.nsh" -Encoding utf8BOM
 $metadata = Join-Path $build 'Build.cs'
 @"
+[assembly: System.Reflection.AssemblyTitle(@"$app")]
+[assembly: System.Reflection.AssemblyDescription(@"$app")]
+[assembly: System.Reflection.AssemblyProduct(@"$app")]
+[assembly: System.Reflection.AssemblyCompany(@"$vendor")]
+[assembly: System.Reflection.AssemblyCopyright(@"$copyright")]
 [assembly: System.Reflection.AssemblyFileVersion("$ClientVersion.0")]
 [assembly: System.Reflection.AssemblyInformationalVersion("$ClientVersion")]
 static class Build {
     public const string Version = "$ClientVersion";
     public const string Channel = "$Channel";
+    public const string BrandId = "$brandId";
+    public const string Preset = "$embedded";
     public const string Modulus = "$modulus";
     public const string Exponent = "$exponent";
 }
 "@ | Set-Content -LiteralPath $metadata -Encoding utf8
 $framework = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319"
 $references = @('/r:System.Xaml.dll','/r:System.Web.Extensions.dll',"/r:$framework\WPF\WindowsBase.dll", "/r:$framework\WPF\PresentationCore.dll", "/r:$framework\WPF\PresentationFramework.dll")
-& $csc /nologo /target:winexe /platform:x64 /optimize+ /codepage:65001 @references "/resource:$xaml,Login.xaml" "/win32icon:$icon" "/out:$stage\Prism.exe" $launcher $login $managed $metadata
+& $csc /nologo /target:winexe /platform:x64 /optimize+ /codepage:65001 /r:System.Drawing.dll /r:Microsoft.CSharp.dll @references "/resource:$xaml,Login.xaml" "/win32icon:$icon" "/out:$stage\Prism.exe" $launcher $login $managed $branding $encoder $metadata
 if ($LASTEXITCODE -ne 0) { throw "启动器编译失败，退出码 $LASTEXITCODE" }
-Copy-Item -LiteralPath $desktop -Destination "$stage\desktop" -Recurse -Force
+foreach ($path in $runtime) {
+    $target = Join-Path "$stage\desktop" $path
+    $null = [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($target))
+    Copy-Item -LiteralPath (Join-Path $desktop $path) -Destination $target
+}
 $null = [IO.Directory]::CreateDirectory("$stage\runtime")
 Copy-Item -LiteralPath $bun, $license -Destination "$stage\runtime"
 foreach ($path in $sources) {

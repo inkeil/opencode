@@ -49,7 +49,7 @@ export function ModelTest({ row, onClose }) {
               disabled={pending}
               aria-pressed={key === kind}
               variant="secondary"
-              className="aria-pressed:border-emerald-600 aria-pressed:bg-emerald-50 aria-pressed:text-emerald-800"
+              className="aria-pressed:border-accent aria-pressed:bg-accent-soft aria-pressed:text-accent-text"
               onClick={() => select(key)}
             >
               {item[0]}

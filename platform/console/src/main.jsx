@@ -25,7 +25,7 @@ import {
   PanelLeft,
   MonitorCog,
 } from "lucide-react"
-import { Announcement, BrandIcon, BrandProvider, useBrand } from "./Brand"
+import { Announcement, BrandIcon, BrandProvider, Credits, useBrand } from "./Brand"
 import ClientManagement from "./ClientManagement"
 import { ConsoleContext, request, useConsole } from "./context"
 import Authorize from "./Authorize"
@@ -126,15 +126,22 @@ function Shell({ logout, loading }) {
       >
         <div className="flex h-[72px] shrink-0 items-center gap-2.5 px-6">
           <BrandIcon logoUrl={brand.logoUrl} />
-          <span className="truncate text-base font-bold tracking-tight" title={brand.name}>
-            {brand.name}
-          </span>
+          <div className="min-w-0">
+            <div className="truncate text-base font-bold tracking-tight" title={brand.name}>
+              {brand.name}
+            </div>
+            {brand.subtitle && (
+              <div className="truncate text-xs text-slate-500" title={brand.subtitle}>
+                {brand.subtitle}
+              </div>
+            )}
+          </div>
           <button className="icon-btn ml-auto lg:hidden" onClick={() => setNav(false)} aria-label="关闭菜单">
             <X size={17} />
           </button>
         </div>
-        <div className="relative mx-4 mt-1 mb-3 flex h-11 shrink-0 items-center gap-2.5 rounded-lg border border-slate-200 bg-[#fafbfc] px-3 focus-within:ring-2 focus-within:ring-emerald-600">
-          <span className="grid size-6 shrink-0 place-items-center rounded-md bg-emerald-100 text-xs font-semibold text-emerald-800">
+        <div className="relative mx-4 mt-1 mb-3 flex h-11 shrink-0 items-center gap-2.5 rounded-lg border border-slate-200 bg-[#fafbfc] px-3 focus-within:ring-2 focus-within:ring-accent">
+          <span className="grid size-6 shrink-0 place-items-center rounded-md bg-accent-soft text-xs font-semibold text-accent-text">
             {s.active ? name.slice(0, 1) : "—"}
           </span>
           <span className="truncate text-[13px] font-medium">{name}</span>
@@ -168,7 +175,7 @@ function Shell({ logout, loading }) {
         <div className="border-t border-slate-100 p-3">
           {link("个人设置")}
           <div className="mt-1 flex items-center gap-2.5 py-2 pl-2">
-            <span className="grid size-8 shrink-0 place-items-center rounded-full bg-[#e4eff2] font-semibold text-[#316069]">
+            <span className="grid size-8 shrink-0 place-items-center rounded-full bg-accent-soft font-semibold text-accent-text">
               {s.user.email.slice(0, 1).toUpperCase()}
             </span>
             <div className="min-w-0 flex-1">
@@ -188,7 +195,11 @@ function Shell({ logout, loading }) {
           <Menu size={20} />
         </button>
         <PanelLeft className="mr-1 hidden lg:block" size={16} />
-        <span className="truncate">{section === "工作区" && s.active ? name : section}</span>
+        <BrandIcon logoUrl={brand.logoUrl} className="size-6 lg:hidden" />
+        <span className="truncate font-medium lg:hidden" title={brand.name}>
+          {brand.name}
+        </span>
+        <span className="hidden truncate lg:inline">{section === "工作区" && s.active ? name : section}</span>
         <ChevronRight size={14} className="shrink-0 text-slate-400" />
         <span className="shrink-0 text-slate-700">{tab}</span>
         <button
@@ -207,6 +218,7 @@ function Shell({ logout, loading }) {
           {tab === home && space ? "工作区概览" : tab}
         </h1>
         <Page key={[tab, space, s.user.email, role].join(":")} />
+        <Credits className="mt-8 justify-center text-slate-500" />
       </main>
     </div>
   )
@@ -366,15 +378,18 @@ function App({ result }) {
       {s ? (
         <Shell logout={logout} loading={loading} />
       ) : failure ? (
-        <div className="grid min-h-dvh place-content-center gap-5 text-center">
+        <div className="grid min-h-dvh place-content-center justify-items-center gap-5 p-5 text-center">
+          <BrandIcon logoUrl={brand.logoUrl} className="size-12" />
+          <p className="text-lg font-semibold wrap-anywhere">{brand.name}</p>
           <p>{failure}</p>
           <Button onClick={() => read()}>重试</Button>
+          <Credits className="justify-center text-slate-500" />
         </div>
       ) : s === null ? (
         <Login error={loginError} logoutUrl={logoutUrl} />
       ) : (
         <div className="grid min-h-dvh place-items-center">
-          <LoaderCircle className="animate-spin text-emerald-700" />
+          <LoaderCircle className="animate-spin text-accent" />
         </div>
       )}
       {prompt && (

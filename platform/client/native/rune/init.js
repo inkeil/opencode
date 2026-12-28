@@ -11,19 +11,20 @@ module.exports = plugin.defineWindow((ctx) => {
   let policy = {}
   const endpoint = "__PRISM_ENDPOINT__"
   const headers = { "x-prism": "__PRISM_KEY__" }
-  async function refreshDisplay() {
+  async function refreshDisplay(cached = false) {
     try {
       const response = await http.FetchAsync({
-        url: endpoint, method: "POST", headers, json: { action: "display" }, timeout: 8,
+        url: endpoint, method: "POST", headers, json: { action: "display", cached }, timeout: 8,
       })
       if (response.ok && response.json?.display) {
         policy = response.json.display
         policyChanged.Fire()
       }
     } catch {
-      // Missing or older platform. Keep the last good policy for this window only.
+      // The launcher provided a last-known snapshot; keep it when the server is unavailable.
     } finally {
-      task.delay(60, refreshDisplay)
+      if (cached) task.defer(refreshDisplay)
+      else task.delay(60, refreshDisplay)
     }
   }
   const state = { data: null, initial: null, pending: "", error: "", leaving: false }
@@ -213,6 +214,7 @@ module.exports = plugin.defineWindow((ctx) => {
       }
       return ui.col({ key: "prism", w: "full", pad: 20, gap: 16 }, [
         ui.row({ w: "full", align: "center", gap: 8 }, header),
+        ...(policy.subtitle ? [note(policy.subtitle)] : []),
         ...(policy.announcement ? [ui.text(policy.announcement, { size: 12, color: "text-muted", wrap: true })] : []),
         ...(state.data ? workspace(state.data, busy) : unavailable(busy)),
       ])
@@ -238,6 +240,6 @@ module.exports = plugin.defineWindow((ctx) => {
     policyChanged.Version()
     return policy
   })
-  task.defer(refreshDisplay)
+  task.defer(() => refreshDisplay(true))
   task.defer(() => request({ action: "status" }))
 })

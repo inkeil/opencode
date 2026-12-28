@@ -7,14 +7,35 @@ import { compareVersions, digest, regular, releaseKey, validRelease, validVersio
 
 type Actor = { email: string; root: number }
 type Input = Record<string, unknown>
-type Setting = { revision: string; brand: string; config: string; logo: string }
+type Setting = {
+  revision: string
+  brand: string
+  config: string
+  logo: string
+  packaging: string | null
+  icon: string | null
+}
 type Published = Pick<Release, "channel" | "version" | "sha256"> & { state: string; time: number }
-const root = resolve(Bun.env.PLATFORM_RELEASE_DIR || join(dirname(path), "releases"))
+export const root = resolve(Bun.env.PLATFORM_RELEASE_DIR || join(dirname(path), "releases"))
 // Trust is provisioned out of band. Never load the verification key from a release manifest.
 const keyfile = Bun.env.PLATFORM_RELEASE_PUBLIC_KEY_FILE || path + ".release.pub"
 const defaults = {
-  brand: { id: "default", name: "OpenCode Prism", subtitle: "智能体工作台", accent: "#335cff", logoUrl: "" },
-  config: { announcement: "", checkUpdates: true, showTemplates: true, showQuickStart: true, colorIcons: true },
+  brand: {
+    id: "default",
+    name: "OpenCode Prism",
+    subtitle: "智能体工作台",
+    accent: "#335cff",
+    vendor: "",
+    copyright: "",
+  },
+  config: {
+    announcement: "",
+    checkUpdates: true,
+    showTemplates: true,
+    showQuickStart: true,
+    colorIcons: true,
+    allowServerChange: true,
+  },
 }
 
 function field(value: unknown, max: number, empty = false) {
@@ -67,25 +88,68 @@ function image(value: unknown) {
   fail(400, "请使用完整的静态 PNG 图标")
 }
 
-async function settings() {
-  const [entry] = await rows<Setting>("select revision,brand,config,logo from client_settings where slot='desktop'")
-  if (!entry) return { revision: "initial", ...defaults, logo: "" }
-  const logoUrl = entry.logo ? "/api/client/logo/" + hash(entry.logo) : ""
+function imageUrl(content: string) {
+  return content ? "/api/client/logo/" + hash(content) : ""
+}
+
+export async function settings(origin = "") {
+  const [entry] = await rows<Setting>(
+    "select d.revision,d.brand,d.config,d.logo,w.config packaging,w.logo icon from client_settings d left join client_settings w on w.slot='windows' where d.slot='desktop'",
+  )
+  const brand: typeof defaults.brand = { ...defaults.brand, ...JSON.parse(entry?.brand || "{}") }
+  const config: typeof defaults.config = { ...defaults.config, ...JSON.parse(entry?.config || "{}") }
+  const logo = entry?.logo || ""
+  const icon = entry?.icon || ""
+  const packaging: { origin: string; allowServerChange: boolean } = entry?.packaging
+    ? JSON.parse(entry.packaging)
+    : { origin, allowServerChange: true }
   return {
-    revision: entry.revision,
-    brand: { ...JSON.parse(entry.brand), logoUrl },
-    config: JSON.parse(entry.config),
-    logo: entry.logo,
+    revision: entry?.revision || "initial",
+    brand: { ...brand, logoUrl: imageUrl(logo), iconUrl: imageUrl(icon) },
+    config: { ...config, allowServerChange: packaging.allowServerChange },
+    packaging,
+    logo,
+    icon,
   }
 }
 
-async function save(input: Input, actor: Actor) {
-  const prev = await settings()
+function packageOrigin(value: unknown) {
+  const raw = field(value, 256)
+  if (!URL.canParse(raw)) fail(400, "请填写有效的服务端地址")
+  const url = new URL(raw)
+  if (
+    url.username ||
+    url.password ||
+    url.pathname !== "/" ||
+    /[\\?#\s]/.test(raw) ||
+    !url.hostname ||
+    url.port === "0" ||
+    (url.protocol !== "https:" && !(url.protocol === "http:" && ["localhost", "127.0.0.1"].includes(url.hostname)))
+  )
+    fail(400, "服务端须为 HTTPS 根地址，仅本机允许 HTTP")
+  return url.origin
+}
+
+async function save(input: Input, actor: Actor, origin: string) {
+  const prev = await settings(origin)
   if (prev.revision !== input.revision) fail(409, "配置已更新，请刷新后再试")
   const b = input.brand as Input,
     c = input.config as Input
   if (!b || !c || typeof b.accent !== "string" || !/^#[0-9a-f]{6}$/i.test(b.accent)) fail(400, "请检查品牌和主色")
-  const brand = { id: prev.brand.id, name: field(b.name, 36), subtitle: field(b.subtitle, 90, true), accent: b.accent }
+  const brand = {
+    id: prev.brand.id === "default" ? crypto.randomUUID() : prev.brand.id,
+    name: field(b.name, 36),
+    subtitle: field(b.subtitle, 90, true),
+    accent: b.accent,
+    vendor: field(b.vendor ?? prev.brand.vendor, 64, true),
+    copyright: field(b.copyright ?? prev.brand.copyright, 120, true),
+  }
+  if (/^[.]|[.]$|[\\/:*?"<>|$!]|^(con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³])(?:\.|$)/i.test(brand.name))
+    fail(400, "品牌名称不能使用 Windows 保留名称、文件名特殊字符、美元符号或感叹号")
+  if (/[$!"]/.test(brand.vendor + brand.copyright)) fail(400, "厂商和版权信息中请勿使用美元符号、感叹号和双引号")
+  const p = (input.packaging ?? prev.packaging) as Input
+  if (typeof p.allowServerChange !== "boolean") fail(400, "请选择是否允许修改服务地址")
+  const packaging = { origin: packageOrigin(p.origin), allowServerChange: p.allowServerChange }
   function flag(key: string) {
     const value = c[key]
     if (typeof value !== "boolean") fail(400, "配置开关必须为布尔值")
@@ -99,6 +163,7 @@ async function save(input: Input, actor: Actor) {
     colorIcons: flag("colorIcons"),
   }
   const logo = input.logo === undefined ? prev.logo : image(input.logo)
+  const icon = input.icon === undefined ? prev.icon : image(input.icon)
   const values = [crypto.randomUUID(), JSON.stringify(brand), JSON.stringify(config), logo]
   const saved =
     prev.revision === "initial"
@@ -112,11 +177,17 @@ async function save(input: Input, actor: Actor) {
           prev.revision,
         )
   if (!saved.changes) fail(409, "配置已更新，请刷新后再试")
+  await run(
+    "insert into client_settings(slot,revision,brand,config,logo) values('windows',?,'{}',?,?) on conflict(slot) do update set revision=excluded.revision,config=excluded.config,logo=excluded.logo",
+    values[0],
+    JSON.stringify(packaging),
+    icon,
+  )
   await log(0, actor.email, "保存客户端配置", brand.name)
   return { ok: true }
 }
 
-async function trustedKey() {
+export async function trustedKey() {
   try {
     if (Bun.file(keyfile).size > 16384) return
     return releaseKey(await readFile(keyfile, "utf8"))
@@ -125,19 +196,20 @@ async function trustedKey() {
   }
 }
 
-function asset(item: Pick<Release, "sha256">) {
+export function asset(item: Pick<Release, "sha256">) {
   return join(root, item.sha256 + ".exe")
 }
 function name(item: Pick<Release, "channel" | "version">) {
   return item.channel + "-" + item.version + ".json"
 }
-async function readManifest(file: string, key: ReturnType<typeof releaseKey>) {
+export async function readManifest(file: string, key: ReturnType<typeof releaseKey>) {
   if (!/^(stable|beta)-[\d.]{5,17}\.json$/.test(file)) return
   try {
     const filename = join(root, file)
     await regular(filename, 16384)
     const data: Release = JSON.parse(await readFile(filename, "utf8"))
     if (!validRelease(data, key) || name(data) !== file || (await regular(asset(data), 1024 ** 3)) !== data.size) return
+    if (data.brand && data.brand !== (await settings()).brand.id) return
     return data
   } catch {
     return
@@ -146,14 +218,16 @@ async function readManifest(file: string, key: ReturnType<typeof releaseKey>) {
 // Recheck when a file is replaced or modified. Concurrent update checks share the same hash pass.
 // The launcher independently verifies every download, including files changed mid-transfer.
 const checked = new Map<string, { stamp: string; result: Promise<boolean> }>()
-async function verifiedFile(item: Release) {
+export async function verifiedFile(item: Release) {
   const file = asset(item)
   const info = await lstat(file, { bigint: true }).catch(() => null)
   if (!info?.isFile() || info.nlink !== 1n || info.size !== BigInt(item.size)) return false
   const stamp = [info.dev, info.ino, info.mtimeNs, info.ctimeNs, info.size].join("/")
   const cache = checked.get(item.sha256)
   if (cache?.stamp === stamp) return cache.result
-  const result = digest(file).then((value) => value === item.sha256).catch(() => false)
+  const result = digest(file)
+    .then((value) => value === item.sha256)
+    .catch(() => false)
   if (checked.size >= 128) checked.clear()
   checked.set(item.sha256, { stamp, result })
   return result
@@ -234,7 +308,7 @@ export function watchReleases() {
   setInterval(scan, 60000).unref()
 }
 
-export async function clientAction(action: string, input: Input, current: () => Promise<Actor>) {
+export async function clientAction(action: string, input: Input, current: () => Promise<Actor>, origin: string) {
   async function admin() {
     const actor = await current()
     if (!actor.root) fail(403, "需要平台管理员权限")
@@ -242,12 +316,12 @@ export async function clientAction(action: string, input: Input, current: () => 
   }
   await admin()
   if (action === "客户端管理") {
-    const { revision, brand, config } = await settings()
+    const { revision, brand, config, icon, packaging } = await settings(origin)
     const list = await inventory()
     await admin()
-    return { revision, brand, config, ...list }
+    return { revision, brand, config, icon: icon ? "data:image/png;base64," + icon : "", packaging, ...list }
   }
-  if (action === "保存客户端配置") return transaction(async () => save(input, await admin()))
+  if (action === "保存客户端配置") return transaction(async () => save(input, await admin(), origin))
   const { channel, version, sha256 } = input
   if (
     (channel !== "stable" && channel !== "beta") ||
@@ -279,7 +353,7 @@ export async function clientAction(action: string, input: Input, current: () => 
   return { ok: true }
 }
 
-async function latest(channel: string, current: string) {
+async function latest(channel: string, current: string, target: string | null) {
   const key = await trustedKey()
   if (!key) return null
   const candidates = (
@@ -292,9 +366,18 @@ async function latest(channel: string, current: string) {
     .sort((a, b) => compareVersions(b.version, a.version))
   for (const row of candidates) {
     const item = await readManifest(name(row), key)
-    if (!item || item.sha256 !== row.sha256 || !(await verifiedFile(item))) continue
+    if (!item || (item.brand ?? null) !== target || item.sha256 !== row.sha256 || !(await verifiedFile(item))) continue
     const { version, size, notes, sha256, signature } = item
-    return { version, channel, size, notes, sha256, signature, url: "/api/client/download/" + sha256 }
+    return {
+      version,
+      channel,
+      size,
+      notes,
+      sha256,
+      signature,
+      brand: item.brand,
+      url: "/api/client/download/" + sha256,
+    }
   }
   return null
 }
@@ -303,7 +386,7 @@ export async function clientRoute(req: Request) {
   if (req.method !== "GET") fail(405, "仅支持 GET")
   const { pathname, searchParams: q } = new URL(req.url)
   const headers = { "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" }
-  const { brand, config, logo } = await settings()
+  const { brand, config, logo, icon } = await settings()
   if (pathname === "/api/client/bootstrap") {
     const channel = q.get("channel"),
       version = q.get("version")
@@ -313,12 +396,13 @@ export async function clientRoute(req: Request) {
       q.get("arch") === "x64" &&
       (channel === "stable" || channel === "beta") &&
       validVersion(version)
-        ? await latest(channel, version)
+        ? await latest(channel, version, q.get("brand"))
         : null
     return Response.json({ brand, config, update }, { headers })
   }
-  if (logo && pathname === brand.logoUrl)
-    return new Response(Buffer.from(logo, "base64"), {
+  const content = pathname === brand.logoUrl ? logo : pathname === brand.iconUrl ? icon : ""
+  if (content)
+    return new Response(Buffer.from(content, "base64"), {
       headers: { ...headers, "Content-Type": "image/png", "Content-Security-Policy": "default-src 'none'" },
     })
   const sha = pathname.match(/^\/api\/client\/download\/([a-f0-9]{64})$/)?.[1]
@@ -330,7 +414,7 @@ export async function clientRoute(req: Request) {
         sha,
       )) {
         const item = await readManifest(name(row), key)
-        if (item && item.sha256 === sha && await verifiedFile(item))
+        if (item && item.sha256 === sha && (await verifiedFile(item)))
           return new Response(Bun.file(asset(item)), {
             headers: {
               ...headers,

@@ -8,7 +8,8 @@ import { gateway } from "./gateway"
 import { deviceAction } from "./device"
 import { account as actorFor, desktopRequest, desktopAction, exchange, newSession } from "./oauth"
 import { identityAction, begin, callbackResponse, logoutUrl } from "./identity"
-import { clientAction, clientRoute, watchReleases } from "./management"
+import { clientAction, clientRoute, settings, watchReleases } from "./management"
+import { buildAction, downloadBuild, workerRoute } from "./builds"
 
 const origin = new URL(Bun.env.PLATFORM_ORIGIN || "http://127.0.0.1:8787")
 const secure = origin.protocol === "https:"
@@ -87,12 +88,12 @@ async function consoleApi(req: Request, ip: string, client = false) {
   }
   const action = field("action")
   if (client) {
-    if (action === "登录") fail(400, "请升级 Prism 客户端并通过浏览器登录")
+    if (action === "登录") fail(400, "请升级桌面客户端并通过浏览器登录")
     return deviceAction(req, action, data)
   }
   const sid = hash(new Bun.CookieMap(req.headers.get("cookie") || "").get(cookie) || "")
   if (action === "授权信息" || action === "桌面授权")
-    return reply(await desktopAction(action, data, sid, origin.origin))
+    return reply(await desktopAction(action, data, sid, origin.origin, (await settings()).brand.name))
   if (action === "快捷登录列表") {
     const list = await rows<{ id: string; name: string; config: string }>(
       "select id,name,config from login_providers where enabled=1 order by id",
@@ -148,7 +149,9 @@ async function consoleApi(req: Request, ip: string, client = false) {
   }
   // Keep network requests and password hashing outside write transactions.
   if (["客户端管理", "保存客户端配置", "发布客户端版本", "撤回客户端版本"].includes(action))
-    return reply(await clientAction(action, data, current))
+    return reply(await clientAction(action, data, current, origin.origin))
+  if (["打包记录", "创建打包任务", "取消打包任务", "导出打包配置"].includes(action))
+    return reply(await buildAction(action, data, current, origin.origin))
   if (action === "匹配模型") {
     if (!(await current()).root) fail(403, "需要平台管理员权限")
     return reply(await matchModels(data))
@@ -224,7 +227,7 @@ async function consoleApi(req: Request, ip: string, client = false) {
           user.root,
         ),
         sessions: await rows(
-          `select case when hash=? then 1 else 0 end "currentSession",case when hash like 'client:%' then 'OpenCode 客户端' else '控制台' end kind,expires from sessions where email=? and expires>? order by expires desc`,
+          `select case when hash=? then 1 else 0 end "currentSession",case when hash like 'client:%' then '桌面客户端' else '控制台' end kind,expires from sessions where email=? and expires>? order by expires desc`,
           sid,
           email,
           Date.now(),
@@ -383,6 +386,24 @@ async function consoleApi(req: Request, ip: string, client = false) {
   }, action === "读取")
 }
 
+// Render the same public fields as /api/client/bootstrap on the first paint.
+// No origin override, worker credentials, or release information is embedded in HTML.
+async function consolePage(authorize: boolean) {
+  const { brand, config } = await settings()
+  const icon = brand.iconUrl || brand.logoUrl || "/prism.svg"
+  const title = Bun.escapeHTML(brand.name) + (authorize ? " · 桌面授权" : " · 管理控制台")
+  const display = Bun.escapeHTML(JSON.stringify({ brand, config }))
+  const page = await Bun.file(import.meta.dir + "/web/index.html").text()
+  return page
+    .replace(/<title>[^<]*<\/title>/, () => "<title>" + title + "</title>")
+    .replace(
+      /<meta name="theme-color"[^>]*>/,
+      () => '<meta name="theme-color" content="' + Bun.escapeHTML(brand.accent) + '">',
+    )
+    .replace(/<link rel="icon"[^>]*>/, () => '<link rel="icon" href="' + icon + '">')
+    .replace('<div id="app">', () => '<div id="app" data-display="' + display + '">')
+}
+
 export const server = Bun.serve({
   hostname: Bun.env.PLATFORM_CONTAINER === "1" ? "0.0.0.0" : "127.0.0.1",
   port: Number(Bun.env.PORT || 8787),
@@ -391,6 +412,11 @@ export const server = Bun.serve({
   maxRequestBodySize: 8388608,
   async fetch(req, server) {
     const path = new URL(req.url).pathname
+    if (path.startsWith("/api/worker/")) return workerRoute(req, path.slice("/api/worker/".length))
+    if (path.startsWith("/api/experimental/console/builds/")) {
+      const sid = hash(new Bun.CookieMap(req.headers.get("cookie") || "").get(cookie) || "")
+      return downloadBuild(req, path.slice("/api/experimental/console/builds/".length), await actorFor(sid))
+    }
     if (path.startsWith("/v1/")) return gateway(req, path)
     if (path.startsWith("/api/client/")) return clientRoute(req)
     if (path === "/api/experimental/client/action")
@@ -402,13 +428,15 @@ export const server = Bun.serve({
       if (req.method !== "GET") fail(405, "请通过浏览器打开授权页面")
       desktopRequest(new URL(req.url).search)
     }
-    if (["/", "/oauth/authorize", "/app.js", "/console.css", "/prism.svg"].includes(path))
+    const html = path === "/" || path === "/oauth/authorize"
+    if (html || ["/app.js", "/console.css", "/prism.svg"].includes(path))
       return new Response(
-        Bun.file(import.meta.dir + "/web" + (path === "/" || path === "/oauth/authorize" ? "/index.html" : path)),
+        html ? await consolePage(path === "/oauth/authorize") : Bun.file(import.meta.dir + "/web" + path),
         {
           headers: {
+            ...(html ? { "Content-Type": "text/html; charset=utf-8" } : {}),
             "Content-Security-Policy":
-              "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+              "default-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
             "X-Content-Type-Options": "nosniff",
             "Referrer-Policy": "no-referrer",
             ...(!secure && (path === "/" || path === "/oauth/authorize")

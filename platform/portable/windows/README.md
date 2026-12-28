@@ -2,7 +2,7 @@
 
 ## 客户端登录与快捷登录
 
-本版支持[校园 CAS 登录](CAS.md)、[独立品牌、远程策略和 Windows 版本发布](CLIENT_MANAGEMENT.md)。从「平台管理 → 客户端管理」设置。便携服务默认只在本机回环地址提供服务，供独立验证。学校部署和移动端访问请使用有 HTTPS 入口的服务器。便携包中不含发布私钥、学校凭据或用于编译客户端的工具。编译和签名脚本位于源码仓库的 `platform/client/native/windows` 和 `platform/release.ts`。
+本版支持[校园 CAS 登录](CAS.md)、[独立品牌、远程策略和 Windows 版本发布](CLIENT_MANAGEMENT.md)。从「平台管理 → 客户端管理」设置。便携服务默认只在本机回环地址提供服务，供独立验证。学校部署和移动端访问请使用有 HTTPS 入口的服务器。便携包不含发布私钥和学校凭据。带 `Start-Builder.cmd` 的版本附带可离线使用的 Windows 客户端工具包。
 
 请使用支持浏览器授权的新版 Prism 客户端。填入本机服务地址，点击「在浏览器中登录」，核对账号和权限后允许授权，返回客户端选择工作区。旧客户端的密码登录接口已停用。
 
@@ -20,6 +20,19 @@
     .\Start.cmd -Port 8790 -NoBrowser
 
 仅监听 IPv4 本机回环地址，不能直接供其他电脑访问。启动器使用系统自带的 Windows PowerShell 5.1，脚本执行策略参数仅作用于本次进程。服务进程不加载 .env，也不继承系统里的管理员、主密钥、代理或供应商变量。迁移依赖环境变量的旧供应商时，请先改用控制台保存的连接。
+
+## 本机试用客户端打包
+
+1. 先从可信渠道核对便携包的 SHA-256，再完整解压到自己的本机短路径。构建机需要 64 位 Windows、.NET Framework 4.8 和至少 3 GB 可用磁盘空间。
+2. 启动 `Start.cmd` 后，另行双击 `Start-Builder.cmd`，保持两个窗口打开。启动器校验附带工具包的 SHA-256，解压至当前用户专用的临时目录。首次运行会生成独立的测试发布密钥和节点令牌。后续启动沿用这些凭据。无需安装 PowerShell 7 或联网下载依赖。
+3. 在「客户端管理」保存品牌，打开「客户端打包」，使用与便携服务相同的本机地址。节点在线后单击打包，完成后下载测试安装程序，按需在「版本发布」审批。该测试包预置本机回环地址，仅适用于同一台电脑。更换服务端口时两个启动器都要带上同一 `-Port`。
+4. 需要在另一台离线电脑上打包时，下载工具包和配置。解压后将配置放在同级并命名为 `preset.json`，双击 `Build.cmd`。无需启动本机构建节点。默认生成手动安装版，签名发布见包内 README。
+
+构建节点默认使用 `%LOCALAPPDATA%\PrismBuilder-<服务目录摘要>`。需要切换磁盘时，请在首次启动前指定一个独立的新目录，之后始终使用相同路径。以下命令只检查一次队列，最多处理一个任务后退出。持续运行时去掉 `-Once`。
+
+    .\Start-Builder.cmd -Port 8790 -BuilderDirectory D:\PrismDemoBuilder -Once
+
+私钥只保存在构建节点的 `keys` 目录。服务端只收到 `data\platform.sqlite.release.pub` 和 `data\platform.sqlite.worker.token`。请分别安全备份，勿分享目录或上传凭据。遇到已配置的其他密钥、缺失文件或令牌不一致时，启动器会停止，请恢复配套备份。迁移服务目录后请显式指定原构建目录。此同机配置仅用于本机试用，正式发布请按[客户端管理说明](CLIENT_MANAGEMENT.md)部署独立受控的签名节点。
 
 ## 连接内网模型
 
@@ -56,5 +69,9 @@
 在源码仓库根目录运行下列命令。提供已核验的 Windows x64 Bun（测试版本 1.4.4）及其对应的 BUN-LICENSE.md。如许可文件不在同目录，可用 -BunLicensePath 指定。输出必须是尚不存在的 ZIP。构建仅取列明的应用文件、启动器、运行时及许可，没有依赖下载步骤。
 
     powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\platform\portable\windows\build.ps1 -BunPath D:\tools\bun.exe -Output D:\dist\Prism-Server.zip
+
+默认只打包服务端。若需附带本机打包功能，先使用配套源码的 `platform/client/native/windows/New-OfflineKit.ps1` 和 `-PowerShellHome` 创建完整工具包，核对 SHA-256 后再用下列命令打包。不要提供他人修改过的 ZIP。脚本会核验工具包结构和关键脚本版本，并原样嵌入工具包及其摘要。
+
+    powershell.exe -NoProfile -File .\platform\portable\windows\build.ps1 -BunPath D:\tools\bun.exe -Output D:\dist\Prism-Server-WithBuilder.zip -OfflineKit D:\dist\prism-windows-x64-kit.zip
 
 程序许可见根目录 LICENSE，运行时及其第三方组件说明见 runtime/BUN-LICENSE.md。SQLite 支持离线启动，使用 PostgreSQL 或访问远程模型时需要可连接对应服务。

@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from "react"
 import { Monitor, RefreshCw, RotateCcw, Upload } from "lucide-react"
 import { BrandIcon, foreground, useBrand } from "./Brand"
+import ClientBuild from "./ClientBuild"
 import { useConsole } from "./context"
 import { Badge, Button, CopyValue, Empty, Field, Notice, Panel, Tabs, date } from "./ui"
 
-const sections = ["品牌设置", "远程策略", "版本发布"]
+const sections = ["品牌设置", "远程策略", "客户端打包", "版本发布"]
+const brandFields = ["name", "subtitle", "accent", "vendor", "copyright"]
 const switches = [
   ["checkUpdates", "自动检查更新", "关闭后停止向所有客户端分发更新，已安装的版本不受影响。"],
   ["showTemplates", "任务模板", "允许在空白输入框上方显示代码和办公任务。"],
@@ -31,18 +33,69 @@ async function readLogo(file) {
   return { url, bitmap }
 }
 
-function BrandEditor({ brand, logo, change, selectLogo, resetLogo, busy }) {
+function Artwork({ title, hint, custom, change }) {
   const file = useRef(null)
+  return (
+    <div>
+      <p className="mb-2 text-[13px] font-medium text-slate-700">{title}</p>
+      <div className="flex flex-wrap gap-2">
+        <input
+          ref={file}
+          className="hidden"
+          type="file"
+          accept="image/png"
+          aria-label={"上传" + title}
+          onChange={(e) => {
+            const selected = e.target.files[0]
+            e.target.value = ""
+            if (selected) change(selected)
+          }}
+        />
+        <Button variant="secondary" aria-label={"选择" + title + " PNG"} onClick={() => file.current.click()}>
+          <Upload size={15} /> 选择 PNG
+        </Button>
+        <Button variant="ghost" disabled={!custom} onClick={() => change(null)}>
+          {title === "品牌图标" ? "恢复默认图标" : "沿用品牌图标"}
+        </Button>
+      </div>
+      <p className="mt-2 text-xs leading-relaxed text-slate-500">{hint}</p>
+    </div>
+  )
+}
+
+function Preview({ image, path, title }) {
+  if (!image?.bitmap) return <BrandIcon logoUrl={path} className="size-14" />
+  return (
+    <canvas
+      className="size-14 object-contain"
+      aria-label={title}
+      width={image.bitmap.width}
+      height={image.bitmap.height}
+      ref={(c) => {
+        if (c) c.getContext("2d").drawImage(image.bitmap, 0, 0)
+      }}
+    />
+  )
+}
+
+function BrandEditor({ brand, logo, icon, hasIcon, change, selectImage }) {
   const accent = /^#[0-9a-f]{6}$/i.test(brand.accent) ? brand.accent : "#335cff"
+  const logoUrl = logo?.url ?? brand.logoUrl
   return (
     <Panel title="平台品牌" description="登录、桌面授权和控制台使用同一品牌。更改展示名称不会移动账号和历史记录。">
       <div className="grid items-start gap-6 border-t border-slate-100 p-5 xl:grid-cols-[1fr_320px]">
         <div className="grid min-w-0 gap-4">
-          <Field label="应用名称" hint="最多 36 个字符">
+          <Field label="应用名称" hint="最多 36 个字符，同时用作 Windows 快捷方式名称。">
             <input value={brand.name} onChange={(e) => change("name", e.target.value)} required maxLength={36} />
           </Field>
           <Field label="副标题" hint="最多 90 个字符">
             <input value={brand.subtitle} onChange={(e) => change("subtitle", e.target.value)} maxLength={90} />
+          </Field>
+          <Field label="厂商名称" hint="可选，显示在 Windows 安装信息中。">
+            <input value={brand.vendor} onChange={(e) => change("vendor", e.target.value)} maxLength={64} />
+          </Field>
+          <Field label="版权信息" hint="可选，写入安装包的文件属性。">
+            <input value={brand.copyright} onChange={(e) => change("copyright", e.target.value)} maxLength={120} />
           </Field>
           <div className="flex flex-wrap items-end gap-2">
             <Field label="主题色">
@@ -64,50 +117,23 @@ function BrandEditor({ brand, logo, change, selectLogo, resetLogo, busy }) {
               onChange={(e) => change("accent", e.target.value)}
             />
           </div>
-          <div>
-            <p className="mb-2 text-[13px] font-medium text-slate-700">品牌图标</p>
-            <div className="flex flex-wrap gap-2">
-              <input
-                ref={file}
-                className="hidden"
-                type="file"
-                accept="image/png"
-                aria-label="上传品牌图标"
-                disabled={busy}
-                onChange={(e) => {
-                  const selected = e.target.files[0]
-                  e.target.value = ""
-                  if (selected) selectLogo(selected)
-                }}
-              />
-              <Button variant="secondary" disabled={busy} onClick={() => file.current.click()}>
-                <Upload size={15} /> 选择 PNG
-              </Button>
-              <Button variant="ghost" disabled={busy || !(logo?.url ?? brand.logoUrl)} onClick={resetLogo}>
-                恢复默认图标
-              </Button>
-            </div>
-            <p className="mt-2 text-xs leading-relaxed text-slate-500">
-              建议使用方形 PNG，最大 1024 × 1024 像素，文件不超过 128 KiB。
-            </p>
-          </div>
+          <Artwork
+            title="品牌图标"
+            hint="登录页和控制台使用。建议方形 PNG，不超过 1024 × 1024 像素和 128 KiB。"
+            custom={!!logoUrl}
+            change={(file) => selectImage("logo", file)}
+          />
+          <Artwork
+            title="软件图标"
+            hint="用于 Windows 安装包和快捷方式。尺寸与大小限制同上，留空时沿用品牌图标。"
+            custom={hasIcon}
+            change={(file) => selectImage("icon", file)}
+          />
         </div>
         <div className="min-w-0 rounded-xl border border-slate-200 bg-slate-50 p-4">
           <p className="mb-4 text-xs font-medium text-slate-500">登录品牌预览</p>
           <div className="flex flex-col items-center rounded-lg border border-slate-100 bg-white p-5 text-center">
-            {logo?.bitmap ? (
-              <canvas
-                className="size-14 object-contain"
-                aria-label="新图标预览"
-                width={logo.bitmap.width}
-                height={logo.bitmap.height}
-                ref={(c) => {
-                  if (c) c.getContext("2d").drawImage(logo.bitmap, 0, 0)
-                }}
-              />
-            ) : (
-              <BrandIcon logoUrl={logo?.url ?? brand.logoUrl} className="size-14" />
-            )}
+            <Preview image={logo} path={logoUrl} title="品牌图标预览" />
             <h3 className="mt-3 max-w-full text-lg font-semibold wrap-anywhere">{brand.name || "应用名称"}</h3>
             <p className="mt-1 max-w-full text-[13px] wrap-anywhere text-slate-500">{brand.subtitle}</p>
             <span
@@ -117,6 +143,14 @@ function BrandEditor({ brand, logo, change, selectLogo, resetLogo, busy }) {
               登录
             </span>
           </div>
+          <p className="mt-5 mb-3 text-xs font-medium text-slate-500">桌面快捷方式预览</p>
+          <div className="flex flex-col items-center gap-2 rounded-lg bg-slate-200/60 p-4 text-center">
+            <Preview image={hasIcon ? icon : logo} path={hasIcon ? brand.iconUrl : logoUrl} title="软件图标预览" />
+            <span className="max-w-full text-[13px] wrap-anywhere">{brand.name || "应用名称"}</span>
+          </div>
+          <p className="mt-3 text-xs leading-relaxed text-slate-500">
+            保存后，支持品牌同步的客户端会更新快捷方式。安装包和程序文件的图标随下次打包更新。
+          </p>
         </div>
       </div>
     </Panel>
@@ -171,8 +205,8 @@ function Versions({ snapshot, busy, update }) {
     >
       <div className="space-y-2 px-5 pb-4 text-[13px] leading-relaxed text-slate-600">
         <p>
-          在发布机用 <code>platform/release.ts</code> 签名，将产物导入服务端版本目录后刷新列表。Docker 默认目录为{" "}
-          <code>/data/releases</code>，可通过 <code>PLATFORM_RELEASE_DIR</code> 指定其他目录。
+          一键打包成功后可在这里审批发布。离线生成的签名安装包和清单需先导入服务端版本目录，再重新加载。 Docker
+          默认目录为 <code>/data/releases</code>，可通过 <code>PLATFORM_RELEASE_DIR</code> 指定其他目录。
         </p>
         <p>
           默认需要手动发布。签名时添加 <code>--publish</code> 可授权服务端自动发布新版本，已撤回的版本仍需手动重新发布。
@@ -240,20 +274,28 @@ export default function ClientManagement() {
   const [brand, setBrand] = useState(null)
   const [config, setConfig] = useState(null)
   const [logo, setLogo] = useState(null)
+  const [icon, setIcon] = useState(null)
+  const [packaging, setPackaging] = useState(null)
   const [error, setError] = useState("")
   const [pending, setPending] = useState("")
   const sequence = useRef(0)
   const locked = !!pending || busy
+  const initial = snapshot?.brand.id === "default"
+  const hasIcon = !!(icon?.url ?? snapshot?.icon)
   const dirty =
     !!snapshot &&
     (!!logo ||
-      ["name", "subtitle", "accent"].some((k) => brand[k] !== snapshot.brand[k]) ||
+      !!icon ||
+      brandFields.some((k) => brand[k] !== snapshot.brand[k]) ||
+      Object.keys(packaging).some((k) => packaging[k] !== snapshot.packaging[k]) ||
       Object.keys(config).some((k) => config[k] !== snapshot.config[k]))
 
   function restore(data) {
     setBrand(data.brand)
     setConfig(data.config)
+    setPackaging(data.packaging)
     setLogo(null)
+    setIcon(null)
     setError("")
   }
   async function load() {
@@ -276,12 +318,14 @@ export default function ClientManagement() {
     if (!dirty && !pending) load()
   }, [s])
   useEffect(() => () => logo?.bitmap?.close(), [logo])
+  useEffect(() => () => icon?.bitmap?.close(), [icon])
 
-  async function selectLogo(file) {
+  async function selectImage(kind, file) {
     setPending("正在读取图标")
     setError("")
     try {
-      setLogo(await readLogo(file))
+      const select = kind === "logo" ? setLogo : setIcon
+      select(file ? await readLogo(file) : { url: "" })
     } catch (err) {
       setError(err.message)
     } finally {
@@ -293,7 +337,7 @@ export default function ClientManagement() {
       dirty &&
       !(await confirm({
         title: "重新加载",
-        body: "未保存的品牌和策略修改将丢失。",
+        body: "未保存的品牌、策略和打包设置将丢失。",
         confirm: "放弃修改并刷新",
         danger: true,
       }))
@@ -316,10 +360,40 @@ export default function ClientManagement() {
   }
   async function save(e) {
     e.preventDefault()
-    if (locked || !dirty) return
+    if (locked || (!dirty && !initial)) return
     if (!brand.name.trim() || !/^#[a-f0-9]{6}$/i.test(brand.accent)) {
       setSection(sections[0])
       setError("请检查品牌名称和六位十六进制主题色")
+      return
+    }
+    if (
+      /^\s*\.|[\\/:*?"<>|$!]|[. ]$/.test(brand.name) ||
+      /^(con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³])(?:\.|$)/i.test(brand.name.trim())
+    ) {
+      setSection(sections[0])
+      setError('请避开 Windows 保留名称和 \\ / : * ? " < > | $ ! 字符，名称不能以句点开头或以空格、句点结尾。')
+      return
+    }
+    if (/[$!"]/.test(brand.vendor + brand.copyright)) {
+      setSection(sections[0])
+      setError('厂商名称和版权信息不能包含 $ ! " 字符。')
+      return
+    }
+    const raw = packaging.origin.trim()
+    const origin = URL.canParse(raw) && new URL(raw)
+    if (
+      !origin ||
+      !/^https?:\/\/[^/?#\\\s]+\/?$/i.test(raw) ||
+      origin.origin.length > 256 ||
+      origin.port === "0" ||
+      (origin.protocol !== "https:" &&
+        !(origin.protocol === "http:" && ["127.0.0.1", "localhost"].includes(origin.hostname))) ||
+      origin.username ||
+      origin.password ||
+      origin.href !== origin.origin + "/"
+    ) {
+      setSection(sections[2])
+      setError("请填写 256 个字符以内的 HTTPS 服务地址，不含账号、路径、参数或锚点。仅本机可使用 HTTP。")
       return
     }
     if (
@@ -327,6 +401,11 @@ export default function ClientManagement() {
         title: "保存客户端配置",
         body:
           (logo?.url === "" && snapshot.brand.logoUrl ? "保存后将清除当前品牌图标，恢复默认图标。\n" : "") +
+          (icon?.url === "" && snapshot.icon ? "保存后软件图标将沿用品牌图标。\n" : "") +
+          (initial ? "首次保存将生成固定的品牌标识，用于校验后续更新包。\n" : "") +
+          (snapshot.packaging.allowServerChange && !packaging.allowServerChange
+            ? "将禁止更改服务地址。新安装包会固定此地址，恢复编辑需重新打包。\n"
+            : "") +
           "本次修改将应用于整个平台，包括用户登录前可见的内容。",
         confirm: "确认保存",
       }))
@@ -336,11 +415,13 @@ export default function ClientManagement() {
       "保存客户端配置",
       {
         revision: snapshot.revision,
-        brand: { name: brand.name.trim(), subtitle: brand.subtitle.trim(), accent: brand.accent },
+        brand: Object.fromEntries(brandFields.map((k) => [k, brand[k].trim()])),
         ...(logo ? { logo: logo.url } : {}),
+        ...(icon ? { icon: icon.url } : {}),
+        packaging: { ...packaging, origin: origin.origin },
         config,
       },
-      "品牌与策略已保存",
+      "客户端配置已保存",
     )
   }
   async function release({ channel, version, sha256, state }, label) {
@@ -360,10 +441,28 @@ export default function ClientManagement() {
     await write(verb + "客户端版本", { channel, version, sha256 }, "已" + verb + " " + version)
   }
 
+  function open(name) {
+    setSection(name)
+    if (name === sections[3] && !dirty && !locked) load()
+  }
+
+  const showBuild = section === sections[2]
+  const showRelease = section === sections[3]
+  const saveBar = (
+    <div className="flex flex-wrap items-center justify-end gap-2">
+      {dirty && <span className="mr-auto text-[13px] text-amber-800">客户端配置尚未保存</span>}
+      <Button variant="secondary" disabled={locked || !dirty} onClick={() => restore(snapshot)}>
+        <RotateCcw size={14} /> 放弃修改
+      </Button>
+      <Button type="submit" disabled={locked || (!dirty && !initial)}>
+        {pending || (showBuild ? "保存客户端配置" : "保存品牌与策略")}
+      </Button>
+    </div>
+  )
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <Tabs items={sections} value={section} onChange={setSection} />
+        <Tabs items={sections} value={section} onChange={open} />
         <Button variant="secondary" disabled={locked} onClick={refresh}>
           <RefreshCw className={pending ? "animate-spin" : ""} size={15} /> 重新加载
         </Button>
@@ -381,29 +480,31 @@ export default function ClientManagement() {
               <BrandEditor
                 brand={brand}
                 logo={logo}
-                busy={locked}
+                icon={icon}
+                hasIcon={hasIcon}
                 change={(key, value) => setBrand({ ...brand, [key]: value })}
-                selectLogo={selectLogo}
-                resetLogo={() => setLogo({ url: "" })}
+                selectImage={selectImage}
               />
             )}
             {section === sections[1] && (
               <PolicyEditor config={config} change={(key, value) => setConfig({ ...config, [key]: value })} />
             )}
-            {section === sections[2] && <Versions snapshot={snapshot} busy={locked || dirty} update={release} />}
+            {showRelease && <Versions snapshot={snapshot} busy={locked || dirty} update={release} />}
+            <ClientBuild
+              snapshot={snapshot}
+              active={showBuild}
+              busy={locked}
+              initial={initial}
+              dirty={dirty}
+              packaging={packaging}
+              change={setPackaging}
+              saveBar={saveBar}
+              onBrand={() => open(sections[0])}
+              onVersions={() => open(sections[3])}
+            />
           </fieldset>
-          {dirty && section === sections[2] && <Notice tone="amber">请先保存或放弃配置修改，再管理版本。</Notice>}
-          {(dirty || section !== sections[2]) && (
-            <div className="flex flex-wrap items-center justify-end gap-2">
-              {dirty && <span className="mr-auto text-[13px] text-amber-800">品牌或策略尚未保存</span>}
-              <Button variant="secondary" disabled={locked || !dirty} onClick={() => restore(snapshot)}>
-                <RotateCcw size={14} /> 放弃修改
-              </Button>
-              <Button type="submit" disabled={locked || !dirty}>
-                {pending || "保存品牌与策略"}
-              </Button>
-            </div>
-          )}
+          {dirty && showRelease && <Notice tone="amber">请先保存或放弃配置修改，再管理版本。</Notice>}
+          {!showBuild && (dirty || !showRelease) && saveBar}
         </form>
       )}
     </div>

@@ -6,22 +6,24 @@ using System.Threading;
 using System.Windows;
 using System.Web.Script.Serialization;
 using System.Reflection;
-[assembly: AssemblyTitle("OpenCode Prism")]
-[assembly: AssemblyProduct("OpenCode Prism")]
-[assembly: AssemblyDescription("OpenCode Prism desktop")]
 [assembly: AssemblyVersion("1.0.0.0")]
 
 static class Prism {
     const string Name = "OpenCode Prism";
+    static string DisplayName { get { return FileVersionInfo.GetVersionInfo(typeof(Prism).Assembly.Location).ProductName ?? Name; } }
 
     [STAThread]
-    static int Main() {
+    static int Main(string[] args) {
+        if (args.Length == 1 && (args[0] == "--install-links" || args[0] == "--uninstall-links")) {
+            bool install = args[0] == "--install-links";
+            return WindowsBrand.Apply(Branding.Preset, install, !install) ? 0 : 1;
+        }
         bool first;
         Managed.Installer update = null;
         try {
             using (var gate = new Mutex(true, @"Local\OpenCodePrismDesktop", out first)) {
                 if (!first) {
-                    MessageBox.Show("棱镜正在运行，请切换到已打开的 OpenCode 窗口。", Name);
+                    MessageBox.Show("客户端正在运行，请切换到已打开的窗口。", DisplayName);
                     return 0;
                 }
                 Run(ref update);
@@ -30,9 +32,9 @@ static class Prism {
             if (update != null) update.Start();
             return 0;
         } catch (Exception error) {
-            var prefix = update == null ? "客户端启动或运行失败。请确认安装完整，并关闭其他棱镜窗口后重试。" :
+            var prefix = update == null ? "客户端启动或运行失败。请确认安装完整，并关闭其他客户端窗口后重试。" :
                 "未能启动安装向导。请重新打开客户端检查更新。";
-            MessageBox.Show(prefix + "\n" + error.Message, Name, MessageBoxButton.OK, MessageBoxImage.Error);
+            MessageBox.Show(prefix + "\n" + error.Message, DisplayName, MessageBoxButton.OK, MessageBoxImage.Error);
             return 1;
         } finally {
             if (update != null) update.Dispose();
@@ -71,6 +73,11 @@ static class Prism {
         env["PRISM_CLI"] = Path.Combine(root, @"desktop\opencode-cli.exe");
         env["PRISM_DESKTOP"] = native;
         env["PRISM_HOME"] = home;
+        if (Branding.Preset != null) {
+            env["PRISM_DEFAULT_ORIGIN"] = Branding.Preset.origin;
+            env["PRISM_BRAND_ID"] = Build.BrandId;
+            if (!Branding.Preset.allowServerChange) env["PRISM_FIXED_ORIGIN"] = "1";
+        }
         env["NO_PROXY"] = "127.0.0.1,localhost,::1," + env["NO_PROXY"];
         foreach (string name in new[] { "DATA", "STATE", "CONFIG", "CACHE" })
             env["XDG_" + name + "_HOME"] = Path.Combine(home, "login", name.ToLowerInvariant());
@@ -79,9 +86,28 @@ static class Prism {
             host.BeginErrorReadLine();
             var json = new JavaScriptSerializer();
             var pipe = new StreamWriter(host.StandardInput.BaseStream, new UTF8Encoding(false)) { AutoFlush = true };
+            WorkspaceBrand workspace = null;
+            Uri server = null;
             string line;
             while ((line = host.StandardOutput.ReadLine()) != null) {
+                if (line.StartsWith("DISPLAY ")) {
+                    try {
+                        if (workspace != null) workspace.Refresh(json.Deserialize<Managed.Bootstrap>(line.Substring(8)));
+                    } catch (Exception) { }
+                    continue;
+                }
+                int pid;
+                if (line.StartsWith("WINDOW ") && Int32.TryParse(line.Substring(7), out pid)) {
+                    if (workspace != null) workspace.Dispose();
+                    workspace = null;
+                    try {
+                        if (server != null) workspace = new WorkspaceBrand(pid, native, server);
+                    } catch (Exception) { }
+                    continue;
+                }
                 if (line.StartsWith("LOGIN ")) {
+                    if (workspace != null) workspace.Dispose();
+                    workspace = null;
                     var greeting = json.Deserialize<LoginPage.Response>(line.Substring(6));
                     var page = new LoginPage(host.StandardOutput, pipe, greeting.origin);
                     if (!page.Show()) {
@@ -89,9 +115,9 @@ static class Prism {
                         if (!host.HasExited) pipe.WriteLine("{\"action\":\"quit\"}");
                         break;
                     }
+                    server = page.Server;
                     continue;
                 }
-                int pid;
                 if (!line.StartsWith("CLOSE ") || !Int32.TryParse(line.Substring(6), out pid)) continue;
                 try {
                     using (var app = Process.GetProcessById(pid)) {
@@ -102,6 +128,7 @@ static class Prism {
                 catch (InvalidOperationException) { }
                 catch (System.ComponentModel.Win32Exception) { }
             }
+            if (workspace != null) workspace.Dispose();
             host.WaitForExit();
             if (host.ExitCode != 0) throw new ApplicationException("退出码 " + host.ExitCode);
         }

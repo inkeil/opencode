@@ -1,33 +1,33 @@
 import { useState } from "react"
 import { Mail, LockKeyhole, Eye, EyeOff, ArrowRight, LoaderCircle, Plus, Globe2, Monitor } from "lucide-react"
 import { useConsole } from "./context"
-import { Announcement, BrandIcon, useBrand } from "./Brand"
+import { Announcement, BrandIcon, Credits, useBrand } from "./Brand"
 import { QuickLogin, useQuickLogin } from "./QuickLogin"
 import LoginMethods from "./LoginMethods"
 import { Button, Badge, CopyValue, Modal, Panel, Field, Empty, Notice, Search, date } from "./ui"
 
-function PrismArt() {
+function LoginArt() {
   return (
     <svg aria-hidden="true" className="w-full max-w-[540px]" viewBox="0 0 520 396" fill="none">
       <defs>
         <linearGradient id="glass" x2="0.8" y2="1">
-          <stop stopColor="#8effde" stopOpacity=".85" />
-          <stop offset=".55" stopColor="#2cb09b" stopOpacity=".42" />
-          <stop offset="1" stopColor="#73dffb" stopOpacity=".75" />
+          <stop stopColor="var(--brand-light)" stopOpacity=".85" />
+          <stop offset=".55" stopColor="var(--brand)" stopOpacity=".42" />
+          <stop offset="1" stopColor="var(--brand-light)" stopOpacity=".75" />
         </linearGradient>
         <pattern id="dots" width="24" height="24" patternUnits="userSpaceOnUse">
-          <circle cx="1" cy="1" r="1" fill="#caffed" opacity=".23" />
+          <circle cx="1" cy="1" r="1" fill="white" opacity=".23" />
         </pattern>
       </defs>
       <rect width="520" height="396" fill="url(#dots)" />
-      <g opacity=".4" stroke="#9ad6ca" strokeDasharray="4 6">
+      <g opacity=".4" stroke="var(--brand-light)" strokeDasharray="4 6">
         <path d="M28 256 477 50M480 280 20 70M260 11V391M28 176 480 382M484 182 40 382" />
       </g>
       {Array.from({ length: 9 }, (_, i) => (
         <g
           key={i}
           transform={"translate(0 " + (i * -15 + 124) + ")"}
-          stroke="#98ffe2"
+          stroke="var(--brand-light)"
           strokeWidth=".9"
           strokeLinejoin="round"
         >
@@ -41,15 +41,13 @@ function PrismArt() {
           <path d="M260 196v10" strokeOpacity=".6" />
         </g>
       ))}
-      <path d="M260 71 191 146 260 122 329 146Z" fill="#dafff4" opacity=".9" />
-      <path d="m260 71 69 75-69-24Z" fill="#6dd9b8" />
       {[
         [88, 119],
         [432, 119],
         [260, 330],
         [260, 39],
       ].map(([x, y]) => (
-        <circle key={x + y} cx={x} cy={y} r="3.5" fill="#e4fff9" />
+        <circle key={x + y} cx={x} cy={y} r="3.5" fill="white" />
       ))}
     </svg>
   )
@@ -57,29 +55,39 @@ function PrismArt() {
 export function LoginLayout({ children, wide }) {
   const { brand } = useBrand()
   return (
-    <main className="grid min-h-dvh bg-white md:grid-cols-[46%_1fr]">
+    <main className="grid min-h-dvh bg-white md:grid-cols-[46%_minmax(0,1fr)]">
       <div className="artwork hidden flex-col justify-between p-10 text-white md:flex xl:p-16">
         <div className="flex items-center gap-3 text-xl font-semibold">
           <BrandIcon logoUrl={brand.logoUrl} className="size-9" />
           <span className="wrap-anywhere">{brand.name}</span>
         </div>
         <div className="flex flex-col items-center py-8">
-          <PrismArt />
+          <LoginArt />
           <div className="mt-5 text-center">
-            <h2 className="text-[26px] font-semibold tracking-tight wrap-anywhere lg:text-3xl">{brand.subtitle}</h2>
-            <p className="mt-3 text-[14px] leading-relaxed text-emerald-50/75">集中管理模型接入、成员权限与用量预算</p>
+            {brand.subtitle && (
+              <h2 className="text-[26px] font-semibold tracking-tight wrap-anywhere lg:text-3xl">{brand.subtitle}</h2>
+            )}
+            {!wide && (
+              <p className="mt-3 text-[14px] leading-relaxed text-white/80">集中管理模型接入、成员权限与用量预算</p>
+            )}
           </div>
         </div>
-        <div className="text-xs tracking-wider wrap-anywhere text-emerald-50/75">{brand.name}</div>
+        <div>
+          <Credits className="text-white/80" />
+        </div>
       </div>
-      <div className="flex items-center justify-center p-6">
+      <div className="flex min-w-0 items-center justify-center p-6">
         <div className={wide ? "w-full max-w-[420px]" : "w-full max-w-[360px]"}>
-          <div className="mb-10 flex items-center gap-2 text-lg font-semibold md:hidden">
-            <BrandIcon logoUrl={brand.logoUrl} />
-            <span className="wrap-anywhere">{brand.name}</span>
+          <div className="mb-8 flex items-center gap-3 md:hidden">
+            <BrandIcon logoUrl={brand.logoUrl} className="size-10" />
+            <div className="min-w-0 wrap-anywhere">
+              <p className="text-lg font-semibold">{brand.name}</p>
+              {brand.subtitle && <p className="text-[13px] text-slate-500">{brand.subtitle}</p>}
+            </div>
           </div>
           <Announcement />
           {children}
+          <Credits className="mt-8 justify-center text-slate-500 md:hidden" />
         </div>
       </div>
     </main>
@@ -259,7 +267,7 @@ export function Settings() {
           <div key={i} className="flex items-center gap-3 border-t border-slate-100 px-5 py-4">
             {x.kind === "控制台" ? <Globe2 size={18} /> : <Monitor size={18} />}
             <div className="flex-1">
-              <div>{x.kind}</div>
+              <div>{x.kind === "控制台" ? "控制台" : "桌面客户端"}</div>
               <div className="mt-1 text-xs text-slate-500">{date(x.expires)} 到期</div>
             </div>
             <Badge tone={x.currentSession ? "green" : "gray"}>{x.currentSession ? "当前会话" : "有效"}</Badge>

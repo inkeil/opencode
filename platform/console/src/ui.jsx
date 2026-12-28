@@ -144,7 +144,7 @@ export function Tabs({ items, value, onChange }) {
           onClick={() => onChange(x)}
           className={
             "shrink-0 rounded-md px-3 py-1.5 text-[13px] font-medium " +
-            (value === x ? "bg-white text-slate-900 shadow-xs" : "text-slate-600 hover:text-emerald-800")
+            (value === x ? "bg-white text-accent-text shadow-xs" : "text-slate-600 hover:text-accent-text")
           }
         >
           {x}
