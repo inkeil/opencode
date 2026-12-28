@@ -80,8 +80,9 @@ pub fn run(build: Build, resume: bool) -> io::Result<Option<Installer>> {
                         }
                     );
                     if std::mem::take(&mut first)
-                        && let Some(request) = app.sessions.resume(&app.server, resume)
+                        && let Some(mut request) = app.sessions.resume(&app.server, resume)
                     {
+                        request["display"] = app.workspace_display();
                         app.send(request, "正在恢复登录状态…")?;
                         continue;
                     }
@@ -254,14 +255,15 @@ impl App {
 
     fn brand(&mut self, theme: Option<Theme>, sync: bool) {
         let home = managed::is_home(&self.build, &self.server);
+        let product = self.build.preset["brand"]["name"].as_str().unwrap_or(NAME);
         let view = &mut self.view;
         view.name = theme
             .as_ref()
-            .map_or_else(|| NAME.to_owned(), |t| t.brand.name.clone());
-        view.title = if home || view.name == NAME {
+            .map_or_else(|| product.to_owned(), |t| t.brand.name.clone());
+        view.title = if home || view.name == product {
             view.name.clone()
         } else {
-            format!("{} · {NAME}", view.name)
+            format!("{} · {product}", view.name)
         };
         if self.shell.is_some() {
             view.title.push_str(" · 软件更新");
@@ -300,6 +302,25 @@ impl App {
             let _ = snapshot.publish(&self.build, theme.as_ref());
         }
         self.theme = theme;
+    }
+
+    // Themes have already been validated on load/refresh. Bind them again to
+    // the selected origin before sending anything across the account pipe.
+    fn current_theme(&self) -> Option<&Theme> {
+        let theme = self.theme.as_ref()?;
+        if managed::service(&theme.origin)? != self.server
+            || (managed::is_home(&self.build, &self.server)
+                && theme.brand.id != self.build.brand_id)
+        {
+            return None;
+        }
+        Some(theme)
+    }
+
+    fn workspace_display(&self) -> Value {
+        self.current_theme()
+            .map(|t| json!({"brand":t.brand,"config":t.config}))
+            .unwrap_or(Value::Null)
     }
 
     fn show_login(&mut self) -> io::Result<()> {
@@ -516,11 +537,8 @@ impl App {
                     && s["model"].is_string()
                     && s["active"]["id"].is_number()
                 {
-                    let display = self
-                        .theme
-                        .as_ref()
-                        .map(|t| json!({"brand":t.brand,"config":t.config}));
-                    self.send(json!({"action":"enter","email":s["email"],"space":s["active"]["id"],"model":s["model"],"display":display}),"正在连接 OpenCode…")?
+                    let display = self.workspace_display();
+                    self.send(json!({"action":"enter","email":s["email"],"space":s["active"]["id"],"model":s["model"],"display":display}),"正在进入工作区…")?
                 }
             }
             Action::Logout => self.send(json!({"action":"logout"}), "正在退出…")?,
@@ -548,8 +566,38 @@ impl App {
                     if self.updates.checked.as_ref() != Some(&self.server) {
                         self.check(false, false);
                     }
-                    self.send(json!({"action":"login","origin":self.server,"remember":remember && self.view.remember_allowed!=Some(false),
-                        "supportsDeviceLogin":self.view.remember_allowed.filter(|v|*v)}),"正在准备浏览器登录…")?
+                    // The browser callback needs only presentation data. Use
+                    // the bounded inline PNGs, never URLs or local file paths.
+                    let cached = self
+                        .current_theme()
+                        .is_none()
+                        .then(|| managed::load(&self.build, &self.server))
+                        .flatten();
+                    let display = self.current_theme().or(cached.as_ref()).map(|t| {
+                        json!({
+                            "origin": self.server,
+                            "brand": {
+                                "id": t.brand.id,
+                                "name": t.brand.name,
+                                "accent": t.brand.accent,
+                                "subtitle": t.brand.subtitle,
+                                "vendor": t.brand.vendor,
+                                "copyright": t.brand.copyright,
+                            },
+                            "logo": t.logo,
+                            "icon": t.icon,
+                        })
+                    });
+                    self.send(
+                        json!({
+                            "action": "login",
+                            "origin": self.server,
+                            "remember": remember && self.view.remember_allowed != Some(false),
+                            "supportsDeviceLogin": self.view.remember_allowed.filter(|v| *v),
+                            "display": display,
+                        }),
+                        "正在准备浏览器登录…",
+                    )?
                 }
             }
             _ => {}

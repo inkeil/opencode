@@ -2,13 +2,13 @@
 <html lang="zh-CN">
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
-  <title>棱镜 · OpenCode 工作区</title>
+  <title>本地工作区</title>
   <link rel="stylesheet" href="/style.css" />
   <link rel="stylesheet" href="/window.css" />
   <body>
     <div id="shell">
       <header>
-        <div class="logo"><i>◈</i> 棱镜 <small>OPENCODE</small></div>
+        <div class="logo"><i>◈</i> 本地工作区</div>
         <span id="account"></span>
       </header>
       <p id="error" role="alert"></p>
@@ -48,7 +48,7 @@
           <section>
             <div class="bar">
               <label>当前模型<select id="model"></select></label
-              ><button id="native" hidden>启动 OpenCode 桌面端 ↗</button>
+              ><button id="native" hidden>启动桌面客户端 ↗</button>
             </div>
             <p id="directory"></p>
             <form id="task" method="post">
@@ -56,12 +56,12 @@
                 >新任务<textarea
                   name="text"
                   rows="4"
-                  placeholder="让 OpenCode 处理一项任务…"
+                  placeholder="描述你要处理的任务…"
                   required
                 ></textarea></label
               ><button>运行任务 →</button>
             </form>
-            <p>每次运行新建一个 OpenCode 会话，可能产生多次模型调用。仅在可信目录中运行。</p>
+            <p>每次运行新建一个会话，可能产生多次模型调用。仅在可信目录中运行。</p>
             <pre id="answer" hidden></pre>
           </section>
         </div>

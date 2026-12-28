@@ -57,7 +57,7 @@ impl State {
             view,
             actions,
             editing: false,
-            remember: false,
+            remember: true,
             popup: Popup::default(),
             knobs: Knobs::default(),
             clock: 0.0,
@@ -81,12 +81,6 @@ impl State {
         self.editing = false;
         if next.origin.trim() != self.address.text.trim() {
             self.address = TextEdit::new(&next.origin);
-            self.remember = false;
-        }
-        if next.remember_allowed == Some(false)
-            || self.view.session.is_some() && next.session.is_none()
-        {
-            self.remember = false;
         }
         if next.title != self.view.title {
             tx.set_title(next.title.clone());

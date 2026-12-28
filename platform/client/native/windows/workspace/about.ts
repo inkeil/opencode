@@ -2,7 +2,55 @@
 // refactor moves the About entry points instead of shipping an unbranded page.
 import { join } from "node:path"
 
+// All of these targets live in the disposable Windows workspace. Keep the
+// original geometry, interaction layers and unbranded fallbacks intact.
+async function identity(desktop: string, check: boolean) {
+  const ui = "crates/opencode-ui/src"
+  const app = "apps/desktop/src"
+  const changes = [
+    [ui + "/lib.rs", "pub mod provider_mark;", "pub mod provider_mark;\npub mod prism_identity;"],
+    [
+      app + "/workspace/lifecycle/launch/boot.rs",
+      'option_env!("OPENCODE_RUNE_WINDOW_TITLE").unwrap_or(fallback)',
+      'opencode_ui::prism_identity::title().or(option_env!("OPENCODE_RUNE_WINDOW_TITLE")).unwrap_or(fallback)',
+    ],
+    [
+      "features/egg/src/view.rs",
+      "let still = logo_at(k, stem, weak).key",
+      `let still = opencode_ui::prism_identity::mark(p, 234.0 * k, 42.0 * k)
+        .filter(|_| live.is_none_or(|l| l.state == State::Hidden && l.board.is_none()))
+        .unwrap_or_else(|| logo_at(k, stem, weak)).key`,
+    ],
+    [
+      app + "/shell/view/splash.rs",
+      "canvas(wordmark_shape(stroke, progress))",
+      `opencode_ui::prism_identity::mark(p, mark_w, mark_h)
+                    .map(|mark| mark.opacity(progress))
+                    .unwrap_or_else(|| canvas(wordmark_shape(stroke, progress)))`,
+    ],
+    [
+      app + "/workspace/servers/connect_screen/view.rs",
+      "fn brand_wordmark(p: &Pal) -> El {",
+      `fn brand_wordmark(p: &Pal) -> El {
+    if let Some(mark) = opencode_ui::prism_identity::mark(p, 312.0, 40.0) {
+        return row().w_full().justify_center().mb(16.0)
+            .child(mark.key("server-connect-brand").shrink().min_w(0.0));
+    }`,
+    ],
+  ] as const
+  for (const [file, before, after] of changes) {
+    const target = join(desktop, file)
+    const source = await Bun.file(target).text()
+    const replacement = source.includes("\r\n") ? after.replaceAll("\n", "\r\n") : after
+    if (source.includes(replacement)) continue
+    if (source.split(before).length !== 2) throw Error("上游工作区品牌入口已变更，请检查 " + file)
+    if (!check) await Bun.write(target, source.replace(before, replacement))
+  }
+  if (!check) await Bun.write(join(desktop, ui, "prism_identity.rs"), Bun.file(join(import.meta.dir, "identity.rs")))
+}
+
 export async function about(desktop: string, check = false) {
+  await identity(desktop, check)
   const base = join(desktop, "features/settings/src/pages")
   const path = join(base, "about.rs")
   let source = await Bun.file(path).text()

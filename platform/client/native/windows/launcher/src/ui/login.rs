@@ -11,16 +11,20 @@ use super::{
 };
 
 impl State {
+    // Capability checks can change while editing. Keep the user's choice independent.
+    fn remember_device(&self) -> bool {
+        self.remember && self.view.remember_allowed != Some(false)
+    }
+
     fn login(&self) -> Action {
         Action::Login {
             origin: self.address.text.trim().to_owned(),
-            remember: self.remember && self.view.remember_allowed != Some(false),
+            remember: self.remember_device(),
         }
     }
 
     fn edited(&mut self, _: &mut Tx) {
         self.editing = true;
-        self.remember = false;
         self.send(Action::Address(self.address.text.clone()));
     }
 
@@ -37,7 +41,7 @@ pub fn panel(s: &State, p: &Pal) -> El {
     let mut address = TextInput::new(&s.address)
         .large()
         .label("服务地址")
-        .placeholder("https://prism.example.com")
+        .placeholder("https://example.com")
         .max_len(2048)
         .width(None)
         .selection_style(p.field_selection)
@@ -69,7 +73,7 @@ pub fn panel(s: &State, p: &Pal) -> El {
         "请确认服务地址可信，授权后在此选择工作区。"
     };
     let allowed = v.remember_allowed != Some(false);
-    let remember = Checkbox::new(s.remember && allowed)
+    let remember = Checkbox::new(s.remember_device())
         .label(if allowed {
             "记住此设备 30 天（仅限个人电脑）"
         } else {

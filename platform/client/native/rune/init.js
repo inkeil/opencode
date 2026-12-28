@@ -67,7 +67,7 @@ module.exports = plugin.defineWindow((ctx) => {
         state.initial = { space: state.data.active?.id, model: state.data.model }
       }
     } catch {
-      state.error = "无法连接棱镜客户端，请重试。若仍无法连接，请重新启动客户端。"
+      state.error = "无法连接客户端，请重试或重新启动客户端。"
     } finally {
       if (input.action === "status" && state.error) state.data = null
       state.pending = ""
@@ -195,7 +195,7 @@ module.exports = plugin.defineWindow((ctx) => {
 
   ctx.AddDialog({
     id: "account",
-    title: "棱镜工作区",
+    title: "工作区与用量",
     size: "normal",
     radius: 12,
     render: () => {
@@ -203,7 +203,7 @@ module.exports = plugin.defineWindow((ctx) => {
       const busy = !!state.pending
       const header = [
         ui.icon("cube", { size: 18, color: "accent" }),
-        ui.text(policy.name || "棱镜工作区", { size: 16, weight: "semibold", color: "text-strong", truncate: true, shrink: true, minW: 0 }),
+        ui.text(policy.name || "工作区", { size: 16, weight: "semibold", color: "text-strong", truncate: true, shrink: true, minW: 0 }),
       ]
       header.push(ui.spacer())
       if (state.data) {
@@ -227,7 +227,7 @@ module.exports = plugin.defineWindow((ctx) => {
 
   ctx.AddCommand({
     id: "account",
-    title: "棱镜 · 工作区与用量",
+    title: "工作区与用量",
     description: "切换工作区与模型、查看余额和套餐用量、退出登录",
     order: 561,
     slash: { name: "prism" },

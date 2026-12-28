@@ -88,7 +88,7 @@ export function desktop() {
     }
     const service = state.service
     if (input.action === "native") {
-      if (!native) throw new ClientError("请设置 PRISM_DESKTOP 指向 OpenCode 桌面程序")
+      if (!native) throw new ClientError("请设置 PRISM_DESKTOP 指向桌面程序")
       const folder = join(dir, "prism")
       mkdirSync(folder, { recursive: true })
       await Bun.write(join(folder, "plugin.toml"), Bun.file(join(import.meta.dir, "rune/plugin.toml")))
@@ -146,7 +146,7 @@ export function desktop() {
       } catch (err) {
         if (err instanceof ClientError && err.status === 401) await stop()
         return Response.json(
-          { error: err instanceof ClientError ? err.message : "无法完成操作，请检查本地 OpenCode 配置", origin },
+          { error: err instanceof ClientError ? err.message : "无法完成操作，请检查本地工作区配置", origin },
           { status: err instanceof ClientError ? err.status : 500 },
         )
       } finally {
@@ -155,7 +155,7 @@ export function desktop() {
     },
   })
   const link = server.url.href + "#" + key
-  console.log("棱镜桌面 · 仅限本机，请勿分享链接\n" + link)
+  console.log("工作区 · 仅限本机，请勿分享链接\n" + link)
   process.on("exit", () => rmSync(dir, { recursive: true, force: true }))
   for (const signal of ["SIGINT", "SIGTERM"])
     process.once(signal, async () => {

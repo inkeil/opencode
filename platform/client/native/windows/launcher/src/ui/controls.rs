@@ -90,6 +90,16 @@ pub fn header(s: &State, p: &Pal) -> El {
         Some(img) => el()
             .size(40.0, 40.0)
             .pixels_fit(img.pixels(), rune::SurfaceFit::Fit),
+        None if !s.view.accent.is_empty() && !s.view.name.trim().is_empty() => el()
+            .size(40.0, 40.0)
+            .radius(10.0)
+            .fill(p.q.submit)
+            .center()
+            .child(
+                text(s.view.name.trim().chars().take(1).collect::<String>())
+                    .font(TextStyle::new(21.0, 680.0))
+                    .color(p.q.submit_text),
+            ),
         None => el()
             .size(40.0, 40.0)
             .radius(10.0)
@@ -101,7 +111,7 @@ pub fn header(s: &State, p: &Pal) -> El {
             .child(icon(&PRISM, 40.0).color(Color::WHITE)),
     };
     let name = match s.view.name.trim() {
-        "" => "OpenCode Prism",
+        "" => crate::NAME,
         name => name,
     };
     let mut brand = col().min_w(0.0).shrink().gap(2.0).child(

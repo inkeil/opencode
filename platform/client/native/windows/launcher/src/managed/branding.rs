@@ -248,12 +248,17 @@ impl Theme {
     }
 
     pub fn logo_path(&self) -> Option<PathBuf> {
-        if self.logo.is_empty() {
+        let source = if self.logo.is_empty() {
+            &self.icon
+        } else {
+            &self.logo
+        };
+        if source.is_empty() {
             return None;
         }
-        let path = directory()?.join(format!("{}.png", hash(&self.logo)));
+        let path = directory()?.join(format!("{}.png", hash(source)));
         if !path.is_file() {
-            let bytes = STANDARD.decode(self.logo.strip_prefix(PREFIX)?).ok()?;
+            let bytes = STANDARD.decode(source.strip_prefix(PREFIX)?).ok()?;
             store(&path, &bytes).ok()?;
         }
         Some(path)

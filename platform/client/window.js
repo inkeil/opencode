@@ -68,7 +68,7 @@ async function call(action, fields = {}) {
   clearTimeout(timer)
   const polling = action === "status" && !byId("pending").hidden
   byId("error").textContent = ""
-  if (!polling) byId("status").textContent = ["send", "native"].includes(action) ? "正在运行 OpenCode…" : "正在同步…"
+  if (!polling) byId("status").textContent = ["send", "native"].includes(action) ? "正在处理任务…" : "正在同步…"
   byId("shell").inert = true
   try {
     const res = await fetch("/action", {

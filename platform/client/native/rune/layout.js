@@ -207,7 +207,7 @@ module.exports = function layout(ctx, openAccount, workspaceName, policy = () =>
                 ui.icon("cube", { size: 16, color: policy().accent || "accent" }),
               ]),
               ui.col({ grow: 1, shrink: true, minW: 0, gap: 1 }, [
-                ui.text(name || policy().name || "OpenCode Prism", {
+                ui.text(name || policy().name || "工作区", {
                   size: 13,
                   weight: "medium",
                   w: "full",
@@ -311,7 +311,7 @@ module.exports = function layout(ctx, openAccount, workspaceName, policy = () =>
   ]
   ctx.AddSettingsPage({
     id: settings,
-    title: "棱镜布局",
+    title: "工作区布局",
     icon: "cube",
     entries: [mode, ...rows.map(({ id, title }) => ({ id, title })), scheme],
     render: () => {

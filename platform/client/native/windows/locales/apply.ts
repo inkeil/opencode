@@ -4,6 +4,7 @@ import { mkdir, realpath } from "node:fs/promises"
 import { dirname, join, resolve } from "node:path"
 import { parseArgs } from "node:util"
 import zh from "./zh.json"
+import client from "./client-zh.json"
 import plugins from "./plugins.json"
 import status from "./plugin-status.json"
 import { about } from "../workspace/about"
@@ -53,18 +54,35 @@ async function fill(name: string, path: string, order: string[], translations: C
     }
     next[key] = text
   }
+  // Some bundled plugins mirror desktop strings without their plugin.<id>. prefix.
+  // Override only reviewed labels that still refer to the host, never product names or identifiers.
+  const labels: Catalog = {}
+  const prefix = output === layer ? "" : `plugin.${name}.`
+  for (const [id, text] of Object.entries(client)) {
+    if (!id.startsWith(prefix)) continue
+    const key = id.slice(prefix.length)
+    if (!current[key]?.includes("OpenCode") || typeof en[key] !== "string") continue
+    if (!text.trim() || placeholders(en[key]) !== placeholders(text)) {
+      throw Error("客户端译文为空或占位符与原文不一致，请检查 " + name + "/" + key)
+    }
+    labels[key] = text
+  }
   const pending = Object.keys(en).filter((key) => !Object.hasOwn(current, key) && !Object.hasOwn(next, key))
-  console.log(name, "补充", Object.keys(next).length, "条，待翻译", pending.length, "条")
+  console.log(name, "补充", Object.keys(next).length, "条，调整", Object.keys(labels).length, "条，待翻译", pending.length, "条")
   if (pending.length) console.warn(pending.join(", "))
   const target = join(path, output, "zh.json")
-  if (output === layer) files.set(target, next)
-  else if (Object.keys(next).length) files.set(target, { ...next, ...await catalog(target) })
+  if (output === layer) files.set(target, { ...next, ...labels })
+  else {
+    if (Object.keys(next).length) files.set(target, { ...next, ...await catalog(target) })
+    const localized = join(path, "zh.json")
+    if (Object.keys(labels).length) files.set(localized, { ...await catalog(localized), ...labels })
+  }
 }
 
-// Rune merges layers in order. Built-in plugins use fill/ before locales/.
-// Only absent entries are supplied, so upstream translations always win.
+// Rune merges layers in order. Only missing strings and the reviewed client labels go last.
+// Built-in plugins still use fill/ before locales/.
 await fill("desktop", base, layers, zh, layer)
-files.set(manifest, { ...config, layers: [layer, ...layers] })
+files.set(manifest, { ...config, layers: [...layers, layer] })
 for (const [id, translations] of Object.entries(plugins)) {
   await fill(id, join(desktop, "plugins", id, "locales"), ["fill", "."], translations, "fill")
 }

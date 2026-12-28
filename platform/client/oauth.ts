@@ -6,27 +6,71 @@ const client = "prism-desktop"
 const scope = "prism:client"
 const callback = "/oauth/callback"
 
-function page(title: string, message: string, status = 200) {
-  const nonce = randomBytes(16).toString("base64")
-  // Only static application text is rendered here. Never reflect a query value.
-  return new Response(
-    `<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-    <title>${title} · 棱镜</title>
-    <script nonce="${nonce}">history.replaceState(null, "", location.pathname)</script>
-    <style nonce="${nonce}">body{margin:14vh auto;max-width:28rem;padding:2rem;font:16px/1.7 system-ui;color:#173b37;background:#f4f9f7}strong{color:#007965}h1{font-size:1.65rem}</style>
-    <strong>◈ 棱镜 · OpenCode</strong><h1>${title}</h1><p>${message}</p></html>`,
-    {
-      status,
-      headers: {
-        "content-type": "text/html; charset=utf-8",
-        "cache-control": "no-store",
-        "referrer-policy": "no-referrer",
-        "x-content-type-options": "nosniff",
-        "content-security-policy": `default-src 'none'; script-src 'nonce-${nonce}'; style-src 'nonce-${nonce}'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'`,
-        connection: "close",
+// This is a loopback page. Accept only the launcher's snapshot for this
+// authorization, never a label, asset URL or color from the callback query.
+function callbackPage(origin: string, display: unknown, brandID?: string) {
+  const input = display as { origin?: string; brand?: Record<string, unknown>; logo?: unknown; icon?: unknown } | null
+  const brand = input?.origin === origin && (!brandID || input.brand?.id === brandID) ? input.brand : undefined
+  const label = (s: unknown, max: number) =>
+    typeof s === "string" && s.length <= max && !/[\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069]/.test(s) ? Bun.escapeHTML(s.trim()) : ""
+  const name = label(brand?.name, 36)
+  const subtitle = label(brand?.subtitle, 90)
+  const accent = typeof brand?.accent === "string" && /^#[a-f\d]{6}$/i.test(brand.accent) ? brand.accent : "#047966"
+  const image = (s: unknown) => name && typeof s === "string" && s.length <= 175000 &&
+    /^data:image\/png;base64,iVBORw0KGgo[A-Za-z0-9+/]+={0,2}$/.test(s) ? s : ""
+  const logo = image(input?.logo)
+  const icon = image(input?.icon)
+  const heading = name || "客户端授权"
+  // Match the workspace monogram when the administrator has not uploaded artwork.
+  const initial = name && typeof brand?.name === "string" ? Bun.escapeHTML(Array.from(brand.name.trim())[0]!) : "✓"
+  const badge = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48"><rect width="48" height="48" rx="11" fill="${accent}"/><text x="24" y="33" text-anchor="middle" font-family="sans-serif" font-size="25" font-weight="bold" fill="white">${initial}</text></svg>`
+  const mark = logo || icon || "data:image/svg+xml;base64," + Buffer.from(badge).toString("base64")
+  const footer = label(brand?.copyright, 120) || label(brand?.vendor, 64)
+  return (title: string, message: string, status = 200) => {
+    const nonce = randomBytes(16).toString("base64")
+    const success = title === "授权成功"
+    return new Response(
+      `<!doctype html>
+<html lang="zh-CN"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>${heading} · ${title}</title>
+<script nonce="${nonce}">history.replaceState(null, "", location.pathname)</script>
+<meta name="theme-color" content="${accent}">
+<link rel="icon" href="${icon || mark}">
+<style nonce="${nonce}">
+:root{color-scheme:light dark;--accent:${accent};--bg:#f6f7f9;--card:#fff;--fg:#17202b;--sub:#536174;--line:#e3e7ec}
+@media(prefers-color-scheme:dark){:root{--bg:#101215;--card:#1a1d22;--fg:#f4f6fa;--sub:#b4becd;--line:#353941}}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;min-height:100svh;display:grid;place-items:center;padding:22px;color:var(--fg);background:var(--bg);font:15px/1.65 system-ui,"Microsoft YaHei",sans-serif}
+main{width:min(100%,27rem);overflow-wrap:anywhere;background:var(--card);border:1px solid var(--line);border-radius:20px;box-shadow:0 12px 48px #00000009;padding:clamp(22px,6vw,36px)}
+header{display:flex;align-items:center;gap:13px;border-bottom:1px solid var(--line);padding-bottom:24px}
+header img{width:44px;height:44px;object-fit:contain;flex:none;border-radius:10px}
+strong{font-size:18px}small,footer{display:block;color:var(--sub);font-size:13px}
+section{padding:32px 0 6px;text-align:center}
+svg{width:50px;height:50px;color:${success ? "var(--accent)" : "var(--sub)"}}
+h1{margin:12px 0 8px;font-size:24px;line-height:1.4}
+p{color:var(--sub);margin:0}footer{text-align:center;margin-top:26px}
+</style></head>
+<body><main>
+<header><img alt="" src="${mark}">
+<div><strong>${heading}</strong>${subtitle ? `<small>${subtitle}</small>` : ""}</div></header>
+<section role="status"><svg viewBox="0 0 48 48" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+<circle cx="24" cy="24" r="21"/><path d="${success ? "M14 24l7 7 14-15" : "M24 14v12m0 7v.1"}"/></svg>
+<h1>${title}</h1><p>${message}</p></section>${footer ? `<footer>${footer}</footer>` : ""}
+</main></body></html>`,
+      {
+        status,
+        headers: {
+          "content-type": "text/html; charset=utf-8",
+          "cache-control": "no-store",
+          "referrer-policy": "no-referrer",
+          "x-content-type-options": "nosniff",
+          "content-security-policy": `default-src 'none'; img-src data:; script-src 'nonce-${nonce}'; style-src 'nonce-${nonce}'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'`,
+          connection: "close",
+        },
       },
-    },
-  )
+    )
+  }
 }
 
 export type Refresh = { refreshToken: string; expires: number; remember: boolean }
@@ -96,8 +140,9 @@ export async function revoke(origin: string, device: Refresh) {
   }).catch(() => {})
 }
 
-export function authorize(input: string, remember?: boolean) {
+export function authorize(input: string, remember?: boolean, display?: unknown, brandID?: string) {
   const origin = address(input)
+  const page = callbackPage(origin, display, brandID)
   const state = randomBytes(32).toString("base64url")
   const verifier = randomBytes(32).toString("base64url")
   const expires = Date.now() + 300000
@@ -163,7 +208,7 @@ export function authorize(input: string, remember?: boolean) {
           return page("授权已取消或超时", "请返回客户端重新登录。", 410)
         }
         finish(account)
-        return page("授权成功", "请返回客户端继续使用。现在可以关闭此页。")
+        return page("授权成功", "可以关闭此页，返回客户端继续。")
       } catch {
         if (outcome) return page("授权已取消或超时", "请返回客户端重新登录。", 410)
         finish(new ClientError("授权码兑换失败，请检查平台连接并重新登录"))

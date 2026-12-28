@@ -59,7 +59,7 @@ function cli() {
   if (binary) return [binary]
   const dir = join(import.meta.dir, "../../packages/cli")
   if (!Bun.file(join(dir, "node_modules/@opentui/solid/scripts/preload.js")).size)
-    throw new ClientError("请安装 OpenCode v2 或指定 PRISM_CLI")
+    throw new ClientError("未找到本机命令行程序，请检查安装目录或 PRISM_CLI")
   return [
     process.execPath,
     "--tsconfig-override=" + join(dir, "tsconfig.json"),
@@ -68,7 +68,7 @@ function cli() {
     join(dir, "src/index.ts"),
   ]
 }
-export async function connect(account: Account, data: Summary, desktop?: { home: string }) {
+export async function connect(account: Account, data: Summary, desktop?: { home: string; name?: string }) {
   const active = requireModel(data)
   const endpoint = origin
   const cmd = cli()
@@ -138,7 +138,7 @@ export async function connect(account: Account, data: Summary, desktop?: { home:
     ],
     providers: {
       prism: {
-        name: "棱镜",
+        name: desktop?.name || "工作区模型",
         package: "@opencode/ai/providers/openai-compatible",
         settings: { apiKey: capability, baseURL: relay.url.origin + "/v1" },
       },
@@ -180,7 +180,7 @@ export async function connect(account: Account, data: Summary, desktop?: { home:
       })
     } catch {
       void disconnect()
-      throw new ClientError("无法启动 OpenCode v2，请检查 PRISM_CLI")
+      throw new ClientError("无法启动工作区服务，请检查安装目录或 PRISM_CLI")
     }
   }
   const close = async () => {
@@ -246,13 +246,13 @@ export async function connect(account: Account, data: Summary, desktop?: { home:
           stderr: "ignore",
         })
         const output = await new Response(run.stdout).text()
-        if ((await run.exited) !== 0) throw new ClientError("OpenCode 调用失败，请刷新用量并检查模型状态")
+        if ((await run.exited) !== 0) throw new ClientError("模型调用失败，请刷新用量并检查模型状态")
         return Bun.stripANSI(output).trim()
       },
     }
   } catch {
     await close()
-    throw new ClientError("OpenCode 服务未就绪，请检查 v2 可执行文件和配置")
+    throw new ClientError("工作区服务未就绪，请检查本机程序和配置")
   }
 }
 async function readAddress(stream: ReadableStream<Uint8Array>) {

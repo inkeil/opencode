@@ -7,7 +7,7 @@
 1. 在「品牌设置」填写名称、副标题、主题色、厂商和版权。应用名称支持中文。可选的「文件名前缀」同时控制 Windows 程序和项目配置的命名。品牌 Logo 用于页面，软件图标用于快捷方式、窗口和浏览器标签页。软件图标留空时沿用 Logo。两张图都使用静态 PNG，每张最大 128 KiB，边长不超过 1024 像素。
 2. 在「远程策略」设置公告、彩色图标、任务模板、快捷操作和更新分发。关闭功能会保留用户自己的偏好。公告在登录前也可见，不要填写任何凭据。
 3. 在「客户端打包」确认默认服务地址和是否允许用户修改，保存。首次保存生成固定的品牌标识。名称、Logo、颜色以后都可以改，标识保持不变。请备份数据库，重建空库会生成不同标识。
-4. 选择正式或测试通道，填写高于已分发版本的三段版本号，例如 `2.6.12`。在线和离线使用同一份已保存配置。已有相同通道和版本的任务或制品时，必须更换版本号。失败或取消的任务可以重试。打包期间修改配置只影响下一次任务。
+4. 选择正式或测试通道，填写高于已分发版本的三段版本号，例如 `2.6.13`。在线和离线使用同一份已保存配置。已有相同通道和版本的任务或制品时，必须更换版本号。失败或取消的任务可以重试。打包期间修改配置只影响下一次任务。
 5. 点「一键打包」后可以离开页面。回到打包记录查看最近 50 个任务的进度、结果、安装包和 SHA-256。取消后不能再上传或发布该任务的文件，节点上已经开始的编译可能继续到当前步骤结束。任务连续三分钟没有心跳，刷新记录或节点再次连接时标记为失败。
 
 ## 哪些改动需要重新打包
@@ -35,7 +35,7 @@
 
 构建节点可运行在 [Docker](deploy/README.md#一键部署-windows-客户端构建节点) 或独立 Windows 电脑上。外部节点通过 HTTPS 主动领取任务，Docker 节点通过内部服务名访问网关。签名私钥由构建节点保管。服务器保存公钥与节点认证令牌，按通道验证签名并分块接收安装包。
 
-发布 2.6.12 前，先用新版源码重新构建 Docker 节点，或更新 Windows 节点和离线工具包。保留原品牌标识、通道和签名密钥。旧节点只改版本号仍会打出旧版启动器，无法使用 Rust 登录窗口、品牌文件名前缀和工作区的品牌关于页。
+发布 2.6.13 前，先用新版源码重新构建 Docker 节点，或更新 Windows 节点和离线工具包。保留原品牌标识、通道和签名密钥。只修改版本号会继续分发旧模板。请同步更新启动器、工作区和语言包，并检查登录页默认勾选记住设备、授权回调和工作区的品牌显示。
 
 ### 查看节点、进度和日志
 
@@ -121,10 +121,10 @@ $publish = @{
 & .\platform\client\native\windows\publish.ps1 @publish -ClientVersion 2.6.11
 ```
 
-以下用后续版本 `2.6.12` 举例。可在受信的发布任务中自动签署发布授权。加入 `-Notes` 时使用最多 2000 字的 UTF-8 文本。
+以下用后续版本 `2.6.13` 举例。可在受信的发布任务中自动签署发布授权。加入 `-Notes` 时使用最多 2000 字的 UTF-8 文本。
 
 ```powershell
-& .\platform\client\native\windows\publish.ps1 @publish -ClientVersion 2.6.12 -Notes .\changes.txt -AutoPublish
+& .\platform\client\native\windows\publish.ps1 @publish -ClientVersion 2.6.13 -Notes .\changes.txt -AutoPublish
 ```
 
 只向服务端发布目录同步 `<sha256>.exe` 和 `<通道>-<版本>.json`，先放安装包，再原子替换清单。可以把发布机与服务端的发布目录接到同一受控文件存储。不要同步构建目录或私钥。默认目录为数据库文件同级的 `releases`，也可用 `PLATFORM_RELEASE_DIR` 指定。配置目录或密钥路径时需要重启进程，向已设置的目录投放新版本无需重启。
@@ -146,7 +146,7 @@ docker compose cp D:\PrismFeed\. server:/data/releases/
 需要在企业流程中先做 Authenticode 签名时，使用 `package.ps1 -ReleasePublicKey` 构建，完成企业签名后再对最终字节执行下列命令。也可用这一命令替代自动打包步骤。省略 `--publish` 时清单只进入待发布列表。
 
 ```powershell
-bun --no-env-file platform/release.ts --file .\PrismSetup.exe --key D:\PrismSigning\release-private.pem --version 2.6.12 --channel stable --dir D:\PrismFeed --publish
+bun --no-env-file platform/release.ts --file .\PrismSetup.exe --key D:\PrismSigning\release-private.pem --version 2.6.13 --channel stable --dir D:\PrismFeed --publish
 ```
 
 ## 发布、检查与恢复

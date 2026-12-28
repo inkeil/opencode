@@ -113,10 +113,10 @@ async function signOut(explicit = false) {
 }
 
 async function enter(data: Summary) {
-  const service = await connect(current(), data, { home })
+  const service = await connect(current(), data, { home, name: appearance?.name })
   if (!service.alive()) {
     await service.close()
-    throw new ClientError("本机 OpenCode 服务未能保持连接，请重试")
+    throw new ClientError("本机工作区服务连接中断，请重试")
   }
   state.next = service
 }
@@ -161,7 +161,7 @@ async function command(input: Input) {
     const supported = deviceBridge && (input.supportsDeviceLogin === true || await supportsDeviceLogin(origin))
     if (input.remember === true && !supported)
       throw new ClientError("暂时无法确认服务支持记住设备，请检查网络或取消勾选后重试")
-    flow = authorize(origin, supported ? input.remember === true : undefined)
+    flow = authorize(origin, supported ? input.remember === true : undefined, input.display, origin === fallback ? brandID : undefined)
     return { authorization: { url: flow.url, expires: flow.expires } }
   }
   if (input.action === "enter") appearance = policy(input.display)
@@ -239,6 +239,7 @@ async function resume(input: Input) {
       nativeSession(input.origin, { ...grant, space: item.space ?? undefined, model: item.model ?? undefined })
       maintain(grant.refresh!)
     } else nativeSession(input.origin, item)
+    appearance = policy(input.display)
     const account = current()
     // Do not silently switch to a different profile if access was revoked during installation.
     const { space, model } = account
