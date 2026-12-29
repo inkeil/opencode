@@ -198,6 +198,13 @@ function Get-PrismDesktopFiles([string]$Desktop) {
 
 function Get-PrismClientFiles {
     'client\account.ts','client\oauth.ts','client\opencode.ts','client\variants\index.js','client\office\index.js'
+    'client\skills.ts','client\coding\index.js'
     'client\native\main.ts','client\native\layout.ts'
     'client\native\rune\init.js','client\native\rune\layout.js','client\native\rune\plugin.toml'
+}
+
+function Get-PrismAstGrepFiles([string]$Tools) {
+    & "$Tools\bun.exe" --no-env-file "$PSScriptRoot\ast-grep.ts" --verify $Tools
+    if ($LASTEXITCODE) { throw 'ast-grep 工具校验失败。' }
+    'ast-grep.exe','AST-GREP-LICENSE'
 }

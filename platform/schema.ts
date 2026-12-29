@@ -29,6 +29,11 @@ create table if not exists cas_sessions(
 create table if not exists client_settings(
  slot text primary key, revision text not null, brand text not null, config text not null, logo text not null
 );
+create table if not exists client_skills(
+ id text primary key, name text not null, description text not null, body text not null,
+ version integer not null, sha256 text not null, published integer not null,
+ revision text not null, updated integer not null
+);
 create table if not exists client_releases(
  channel text not null, version text not null, sha256 text not null, state text not null, time integer not null,
  primary key(channel,version)
@@ -83,6 +88,7 @@ export const tables = [
   "device_refreshes",
   "cas_sessions",
   "client_settings",
+  "client_skills",
   "client_releases",
   "client_builds",
   "client_build_logs",

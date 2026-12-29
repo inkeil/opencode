@@ -2,6 +2,17 @@
 
 在仓库根目录用 64 位 PowerShell 7.2 或更新版本运行。首次构建启动器需要与上游一致的 Rust MSVC 工具链、Visual Studio C++ 生成工具、Windows SDK 和 Bun。使用已生成的工具包时无需安装 Rust。首次准备工具还需要支持 Zstandard 和 LZMA 的 `bsdtar.exe`。工具准备示例要求 `bsdtar --version` 包含 `libzstd` 和 `liblzma`。部分 Windows 自带的 `tar.exe` 无法解压下面的 NSIS 包。遇到此情况可用 7-Zip 解压同一个已校验的归档，再核对 `makensis.exe` 的哈希。
 
+## 准备 ast-grep
+
+在联网准备阶段，设置好下文的 `$win` 和 `$tools` 后运行以下命令。将生成的 `ast-grep.exe` 与 `AST-GREP-LICENSE` 一并保留在工具包中。
+
+```powershell
+& "$tools/bun.exe" --no-env-file "$win/ast-grep.ts" --download $tools
+& "$tools/bun.exe" --no-env-file "$win/ast-grep.ts" --verify $tools
+```
+
+Docker 构建镜像时执行相同的下载和校验。Windows 与 Docker 的每次打包均离线核对固定版本的 SHA-256，校验失败时停止。更新版本时同步核对安装归档、可执行文件与许可文件的摘要。工具会放在客户端 `runtime/` 下，使用时无需再联网下载。
+
 ## 准备 Rust 启动器和中文工作区
 
 先按下文准备桌面运行时、Bun、NSIS 和默认图标。启动器源码集中在 `launcher/`，窗口复用上游 `opencode-ui` 和同一版本的 Rune。托盘、快捷方式、窗口图标和 DPAPI 使用 Windows 原生接口。`platform/client/native/main.ts` 继续负责浏览器授权、账号和工作区协议。

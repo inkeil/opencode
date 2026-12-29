@@ -204,6 +204,7 @@ Function ${prefix}LockApp
     !insertmacro CheckExecutable "desktop\${CLI_EXE}"
     !insertmacro CheckExecutable "desktop\${CLI_VERSION}"
     !insertmacro CheckExecutable "runtime\bun.exe"
+    !insertmacro CheckExecutable "runtime\ast-grep.exe"
     Return
   busy:
     System::Call 'kernel32::CloseHandle(p $AppMutex)'

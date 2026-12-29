@@ -24,9 +24,11 @@ import {
   LoaderCircle,
   PanelLeft,
   MonitorCog,
+  BookOpen,
 } from "lucide-react"
 import { Announcement, BrandIcon, BrandProvider, Credits, useBrand } from "./Brand"
 import ClientManagement from "./ClientManagement"
+import Skills from "./Skills"
 import { ConsoleContext, request, useConsole } from "./context"
 import Authorize from "./Authorize"
 import { loginResult } from "./QuickLogin"
@@ -52,6 +54,7 @@ const pages = {
   供应商与模型: ["providers", DatabaseZap, Catalog],
   套餐与充值: ["plans", Layers3, Billing],
   客户端管理: ["clients", MonitorCog, ClientManagement],
+  技能中心: ["skills", BookOpen, Skills],
   个人设置: ["settings", Settings2, Settings],
 }
 const home = "概览"
@@ -67,7 +70,7 @@ function groups(s) {
   return [
     { label: "工作区", items: items },
     ...(s.user.root
-      ? [{ label: "平台管理", items: ["工作区与账号", "供应商与模型", "套餐与充值", "客户端管理"] }]
+      ? [{ label: "平台管理", items: ["工作区与账号", "供应商与模型", "套餐与充值", "客户端管理", "技能中心"] }]
       : []),
   ]
 }

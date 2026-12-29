@@ -4,6 +4,7 @@ import { join } from "node:path"
 import { pathToFileURL } from "node:url"
 import type { Profile } from "../profile"
 import { type Account, ClientError, ensureAccess, origin, request, requireModel, type Summary } from "./account"
+import { skillCenter } from "./skills"
 
 function variants(profile: Profile) {
   if (!profile.reasoning) return []
@@ -77,6 +78,7 @@ export async function connect(account: Account, data: Summary, desktop?: { home:
     .digest("hex")
   const root = join(desktop?.home ?? join(homedir(), ".prism"), "profiles", profile)
   mkdirSync(root, { recursive: true, mode: 0o700 })
+  const skills = desktop ? skillCenter(root, active.space) : undefined
   const base: Record<string, string | undefined> = {
     ...process.env,
     OPENCODE_DB: join(root, "opencode.db"),
@@ -130,7 +132,8 @@ export async function connect(account: Account, data: Summary, desktop?: { home:
     },
   })
   const config = {
-    plugins: (desktop ? ["variants", "office"] : ["variants"]).map((id) => pathToFileURL(join(import.meta.dir, id)).href),
+    plugins: (desktop ? ["variants", "office", "coding"] : ["variants"]).map((id) => pathToFileURL(join(import.meta.dir, id)).href),
+    skills: skills ? [skills.directory] : undefined,
     agents: desktop ? { "prism-office": { mode: "primary", description: "办公助手 · 文稿、表格和会议纪要" } } : undefined,
     policies: [
       { action: "provider.use", resource: "*", effect: "deny" },
@@ -228,6 +231,7 @@ export async function connect(account: Account, data: Summary, desktop?: { home:
     return {
       close,
       sync,
+      skills,
       ready,
       env,
       alive: () => child.exitCode === null,

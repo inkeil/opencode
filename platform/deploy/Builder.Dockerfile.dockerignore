@@ -6,6 +6,8 @@
 !platform/client/account.ts
 !platform/client/oauth.ts
 !platform/client/opencode.ts
+!platform/client/skills.ts
+!platform/client/coding/index.js
 !platform/client/office/index.js
 !platform/client/variants/index.js
 !platform/client/native/main.ts
@@ -27,5 +29,6 @@
 !platform/client/native/windows/prebuilt/workspace/i18n/*.spans
 !platform/client/native/windows/setup.nsi
 !platform/client/native/windows/worker.ts
+!platform/client/native/windows/ast-grep.ts
 !platform/client/native/windows/docker-package.ts
 !platform/deploy/builder.ts

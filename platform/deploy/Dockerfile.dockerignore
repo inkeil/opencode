@@ -20,6 +20,7 @@
 !billing.ts
 !gateway.ts
 !device.ts
+!skills.ts
 !web/app.js
 !web/console.css
 !web/index.html

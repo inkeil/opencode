@@ -1,5 +1,6 @@
 import { fail, hash, log, month, rows, run, secret, transaction } from "./store"
 import { workspaceModels } from "./catalog"
+import { clientSkills } from "./skills"
 
 export function deviceAction(req: Request, action: string, data: Record<string, unknown>) {
   const token = req.headers.get("authorization")?.match(/^Bearer ([a-f0-9]{64})$/)?.[1]
@@ -43,6 +44,10 @@ export function deviceAction(req: Request, action: string, data: Record<string, 
     )
     const active = data.space === undefined ? spaces[0] : spaces.find((x) => x.id === data.space)
     if (data.space !== undefined && !active) fail(403, "工作区不可用，请重新选择")
+    if (action === "技能列表" || action === "下载技能") {
+      if (!active || !data.space) fail(403, "请先加入并选择工作区")
+      return json(await clientSkills(action, data))
+    }
     if (action === "模型目录") {
       return json({ models: active ? await workspaceModels(active.id) : [] })
     }
@@ -76,5 +81,5 @@ export function deviceAction(req: Request, action: string, data: Record<string, 
     )
     await log(active.id, account.email, "客户端连接", "D" + result.lastInsertRowid)
     return json({ pass })
-  }, action === "状态" || action === "模型目录")
+  }, ["状态", "模型目录", "技能列表", "下载技能"].includes(action))
 }

@@ -2,7 +2,7 @@
 param(
     [Parameter(Mandatory)][string]$Tools,
     [Parameter(Mandatory)][string]$Output,
-    [string]$ClientVersion = '2.6.13',
+    [string]$ClientVersion = '2.6.14',
     [ValidateSet('stable', 'beta')][string]$Channel = 'stable',
     [string]$ReleasePublicKey,
     [string]$Preset,
@@ -29,11 +29,12 @@ $stamp = Join-Path $Tools 'stamp.js'
 $setup = Join-Path $PSScriptRoot 'setup.nsi'
 $sources = Get-PrismClientFiles
 $runtime = Get-PrismDesktopFiles $desktop
+$coding = foreach ($file in Get-PrismAstGrepFiles $Tools) { Join-Path $Tools $file }
 
 if ([IO.Path]::GetExtension($Output) -ne '.exe' -or
     $Output.StartsWith("$desktop\", [StringComparison]::OrdinalIgnoreCase) -or
     $Output.StartsWith("$Tools\desktop\", [StringComparison]::OrdinalIgnoreCase) -or
-    $Output -in @($bun, $nsis, $launcher)) {
+    $Output -in @($bun, $nsis, $launcher) -or $Output -in $coding) {
     throw '请在桌面端源文件夹之外指定独立的 .exe 输出文件。'
 }
 $inputs = @(
@@ -169,6 +170,7 @@ foreach ($path in $runtime) {
 }
 $null = [IO.Directory]::CreateDirectory("$stage\runtime")
 Copy-Item -LiteralPath $bun, $license -Destination "$stage\runtime"
+Copy-Item -LiteralPath $coding -Destination "$stage\runtime"
 foreach ($path in $sources) {
     $target = Join-Path "$stage\platform" $path
     $null = [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($target))

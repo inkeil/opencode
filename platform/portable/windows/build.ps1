@@ -74,7 +74,7 @@ if ($OfflineKit) {
     }
 }
 foreach ($name in @(
-    'server.ts','oauth.ts','identity.ts','cas.ts','management.ts','builds.ts','release.ts','store.ts','gateway.ts','device.ts','provider.ts','catalog.ts','directory.ts','billing.ts',
+    'server.ts','oauth.ts','identity.ts','cas.ts','management.ts','builds.ts','release.ts','store.ts','gateway.ts','device.ts','skills.ts','provider.ts','catalog.ts','directory.ts','billing.ts',
     'database.ts','migrate.ts','schema.ts','profile.ts','models-dev.json','model-test.ts',
     'web/app.js','web/console.css','web/prism.svg','web/index.html'
 )) {

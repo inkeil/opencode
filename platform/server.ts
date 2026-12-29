@@ -6,6 +6,7 @@ import { directory, directoryAction } from "./directory"
 import { billingAction, billingView } from "./billing"
 import { gateway } from "./gateway"
 import { deviceAction } from "./device"
+import { initializeSkills, skillAction } from "./skills"
 import { account as actorFor, desktopRequest, desktopAction, exchange, newSession, revokeSession, sessions } from "./oauth"
 import { identityAction, begin, callbackResponse, logoutUrl } from "./identity"
 import { clientAction, clientRoute, settings, watchReleases } from "./management"
@@ -59,6 +60,7 @@ if (!(await rows("select email from users where root=1")).length) {
     )
   })
 }
+await initializeSkills()
 const attempts = new Map<string, number>()
 setInterval(() => attempts.clear(), 60000).unref()
 function reply(data: unknown, token?: string) {
@@ -189,6 +191,10 @@ async function consoleApi(req: Request, ip: string, client = false) {
     const manager = !!user.root || active?.role === "管理员"
     const root = () => {
       if (!user.root) fail(403, "需要平台管理员权限")
+    }
+    if (["技能管理", "读取技能", "保存技能", "发布技能", "下架技能"].includes(action)) {
+      root()
+      return reply(await skillAction(action, data, email))
     }
     if (action === "读取") {
       return reply({
@@ -382,7 +388,7 @@ async function consoleApi(req: Request, ip: string, client = false) {
       return done(field("model"))
     }
     fail(404, "操作不存在")
-  }, action === "读取")
+  }, ["读取", "技能管理", "读取技能"].includes(action))
 }
 
 // Render the same public fields as /api/client/bootstrap on the first paint.

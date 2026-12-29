@@ -375,6 +375,10 @@ async function showWorkspace(service: Service) {
       if (busy || state.next || state.returning) return result(undefined, "切换中，请先关闭原工作区窗口")
       busy = true
       try {
+        if (["skills", "skill-preview", "skill-install", "skill-remove"].includes(input.action)) {
+          if (!service.skills) throw new ClientError("当前工作区不支持技能中心")
+          return Response.json(await service.skills.handle(input), { headers: { "Cache-Control": "no-store" } })
+        }
         const data = await account(input)
         if (state.next || state.returning) {
           // Ask the host to close only our desktop, preserving native save prompts.

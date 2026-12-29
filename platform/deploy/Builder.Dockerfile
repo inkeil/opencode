@@ -13,6 +13,8 @@ RUN curl -fsSL --retry 3 -o bun.tgz https://registry.npmjs.org/@oven/bun-windows
     && tar -xzf bun.tgz -C tools --strip-components=2 package/bin/bun.exe && rm bun.tgz \
     && curl -fsSL --retry 3 -o tools/BUN-LICENSE.md https://raw.githubusercontent.com/oven-sh/bun/bun-v1.4.4/LICENSE.md \
     && echo '362fe32c954ec829240bd7429c53d705eef08c6bfa45ffc2d02005f857cba4dd  tools/BUN-LICENSE.md' | sha256sum -c -
+COPY platform/client/native/windows/ast-grep.ts /app/platform/client/native/windows/ast-grep.ts
+RUN bun --no-env-file /app/platform/client/native/windows/ast-grep.ts --download /opt/tools
 
 FROM runtime AS builder
 COPY packages/desktop/apps/desktop/assets/icon-dev/icon.ico tools/prism.ico

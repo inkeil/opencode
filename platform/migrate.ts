@@ -41,6 +41,7 @@ const keys: Record<Table, string> = {
   device_refreshes: "hash",
   cas_sessions: "hash",
   client_settings: "slot",
+  client_skills: "id",
   client_releases: "channel,version",
   client_builds: "id",
   client_build_logs: "job,step",
@@ -73,7 +74,9 @@ async function scan(db: Backend, table: Table, fields: string[], target?: Backen
   const order = keys[table]
     .split(",")
     .map((x) =>
-      db.local || (table !== "login_providers" && ["id", "space", "step"].includes(x)) ? x : x + ' collate "C"',
+      db.local || (!["login_providers", "client_skills"].includes(table) && ["id", "space", "step"].includes(x))
+        ? x
+        : x + ' collate "C"',
     )
     .join(",")
   const hash = createHash("sha256")
@@ -160,6 +163,7 @@ export async function transfer(source: Backend, target: Backend, backup: boolean
             "device_refreshes",
             "cas_sessions",
             "client_settings",
+            "client_skills",
             "client_releases",
             "client_builds",
             "client_build_logs",

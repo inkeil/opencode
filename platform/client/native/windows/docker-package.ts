@@ -4,6 +4,7 @@ import { copyFile, mkdir, readdir, readFile, writeFile } from "node:fs/promises"
 import { dirname, join } from "node:path"
 import { parseArgs } from "node:util"
 import { regular, validVersion, validBrand, releaseKey } from "../../../release"
+import { verifyAstGrep } from "./ast-grep"
 
 const { values: args } = parseArgs({
   args: Bun.argv.slice(2),
@@ -75,6 +76,7 @@ function label(value: unknown, limit: number) {
 }
 
 console.log("PRISM_STAGE=validate")
+const coding = await verifyAstGrep(tools)
 await regular(args.preset!, 524288)
 const data = await Bun.file(args.preset!).json()
 fields(data, [
@@ -178,13 +180,15 @@ if (await Bun.file(join(desktop, "notification-icon.png")).exists())
 for (const f of await readdir(join(desktop, "i18n"))) {
   if (/^[a-z0-9_-]+\.(txt|spans)$/i.test(f)) await include(desktop, "i18n/" + f, "desktop")
 }
-for (const file of ["bun.exe", "BUN-LICENSE.md"]) await include(tools, file, "runtime")
+for (const file of ["bun.exe", "BUN-LICENSE.md", ...coding]) await include(tools, file, "runtime")
 for (const file of [
   "account.ts",
   "oauth.ts",
   "opencode.ts",
   "variants/index.js",
   "office/index.js",
+  "skills.ts",
+  "coding/index.js",
   "native/main.ts",
   "native/layout.ts",
   "native/rune/init.js",
