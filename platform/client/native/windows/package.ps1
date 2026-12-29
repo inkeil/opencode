@@ -2,7 +2,7 @@
 param(
     [Parameter(Mandatory)][string]$Tools,
     [Parameter(Mandatory)][string]$Output,
-    [string]$ClientVersion = '2.6.14',
+    [string]$ClientVersion = '2.6.15',
     [ValidateSet('stable', 'beta')][string]$Channel = 'stable',
     [string]$ReleasePublicKey,
     [string]$Preset,

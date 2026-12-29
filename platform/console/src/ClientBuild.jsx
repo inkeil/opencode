@@ -230,7 +230,7 @@ export default function ClientBuild({
   onVersions,
 }) {
   const { call, confirm, toast } = useConsole()
-  const [version, setVersion] = useState("2.6.14")
+  const [version, setVersion] = useState("2.6.15")
   const [channel, setChannel] = useState("stable")
   const [queue, setQueue] = useState(null)
   const [pending, setPending] = useState("")
@@ -383,7 +383,7 @@ export default function ClientBuild({
                   className="font-mono"
                   value={version}
                   maxLength={17}
-                  placeholder="2.6.14"
+                  placeholder="2.6.15"
                   autoComplete="off"
                   onChange={(e) => setVersion(e.target.value.trim())}
                 />
@@ -396,7 +396,7 @@ export default function ClientBuild({
               </Field>
             </div>
             {!valid(version) ? (
-              <Notice tone="amber">请使用三段数字，例如 2.6.14。每段在 0 至 65534 之间，不能有多余的前导零。</Notice>
+              <Notice tone="amber">请使用三段数字，例如 2.6.15。每段在 0 至 65534 之间，不能有多余的前导零。</Notice>
             ) : current && working(current) ? (
               <Notice>
                 此版本正在打包。

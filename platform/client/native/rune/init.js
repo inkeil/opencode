@@ -223,7 +223,9 @@ module.exports = plugin.defineWindow((ctx) => {
     return request({ action: "status" })
   }
 
-  const skills = { list: [], filter: "all", pending: "", error: "", notice: "", detail: null, content: "", removing: false }
+  const layout = ctx.GetService("Layout")
+  const skillPage = ctx.id + ".skill-center"
+  const skills = { list: [], filter: "all", pending: "startup", error: "", notice: "", detail: null, content: "", removing: false }
   const query = ctx.CreateEditor("")
   const skillChanged = ctx.CreateSignal()
 
@@ -239,6 +241,7 @@ module.exports = plugin.defineWindow((ctx) => {
     if (skills.pending || state.leaving) return
     skills.pending = action
     skills.error = ""
+    skills.notice = ""
     if (action === "skill-preview") {
       skills.detail = item
       skills.content = ""
@@ -263,7 +266,7 @@ module.exports = plugin.defineWindow((ctx) => {
       if (!Array.isArray(result.skills)) throw Error("invalid")
       skills.list = result.skills
       const message = action === "skill-remove" ? "已卸载" : item?.installed ? "已更新" : "已安装"
-      skills.notice = [item && message + "「" + item.name + "」", result.notice].filter(Boolean).join("。")
+      skills.notice = [item && message + "「" + item.name + "」，重新打开工作区后生效。", result.notice].filter(Boolean).join("\n")
       showList()
     } catch {
       skills.error = action === "skills" ? "无法连接客户端，请刷新重试。" : "无法获取客户端响应，请返回技能列表刷新并确认安装状态。"
@@ -274,29 +277,35 @@ module.exports = plugin.defineWindow((ctx) => {
   }
 
   function openSkills() {
-    if (!skills.pending) {
-      query.SetText("")
-      skills.filter = "all"
-      skills.list = []
-      skills.notice = ""
-      showList()
-    }
-    dialog.Open("skill-center")
+    layout.OpenSettings("skill-center")
+  }
+
+  // The settings sidebar also opens this page directly. Load on entry, never on render.
+  function enterSkills(route) {
+    if (route.kind !== "settings" || route.settingsPage !== skillPage || skills.pending) return
+    query.SetText("")
+    skills.filter = "all"
+    skills.list = []
+    showList()
     return loadSkills("skills")
   }
+  const app = ctx.GetService("App")
+  app.RouteChanged.Connect(enterSkills)
 
   const changeAvailable = (item) => item.installed && !item.unavailable &&
     (item.installed.sha256 !== item.sha256 || item.installed.version !== item.version)
   const skillTitle = (item) =>
-    ui.text(item.name, { size: 14, weight: "semibold", color: "text-strong", grow: 1, minW: 0, shrink: true, truncate: true })
-  const scroll = { w: "full", grow: 1, minH: 0, shrink: true, scrollY: true, gap: 10, px: 2, role: "region", focusable: true }
+    ui.text(item.name, { size: 14, weight: "semibold", color: "text-strong", lineHeight: 21, w: "full", wrap: true })
 
   function skillList(busy) {
     query.Version()
-    const search = query.Text().trim().toLowerCase()
+    const text = query.Text()
+    const search = text.trim().toLowerCase()
     const installed = skills.list.filter((item) => item.installed)
-    const results = (skills.filter === "installed" ? installed : skills.list).filter((item) =>
+    const groups = { all: skills.list, installed, updates: installed.filter(changeAvailable) }
+    const results = groups[skills.filter].filter((item) =>
       [item.name, item.description, "prism-" + item.id].join(" ").toLowerCase().includes(search))
+    const narrow = layout.Narrow()
     const rows = results.map((item) => {
       const update = changeAvailable(item)
       const actions = []
@@ -305,6 +314,7 @@ module.exports = plugin.defineWindow((ctx) => {
           key: "remove-" + item.id, text: "卸载", variant: "ghost-muted", disabled: busy,
           onPress: () => {
             skills.error = ""
+            skills.notice = ""
             skills.detail = item
             skills.content = ""
             skills.removing = true
@@ -319,35 +329,67 @@ module.exports = plugin.defineWindow((ctx) => {
           onPress: () => loadSkills("skill-preview", item),
         }))
       }
-      const status = item.installed ? "已安装 " + item.installed.version : "版本 " + item.version
-      const change = item.unavailable ? " · 目录中不可用" : update ? " · 可更新至 " + item.version : ""
-      return ui.col({ key: item.id, w: "full", pad: 14, radius: 8, fill: "bg-weak", gap: 7 }, [
-        ui.row({ w: "full", gap: 6, align: "center" }, [skillTitle(item), ...actions]),
-        note(item.description),
-        note(status + change + " · prism-" + item.id),
+      const status = item.unavailable ? "仅本机" : update ? "可更新" : item.installed ? "已安装" : ""
+      return ui.col({
+        key: item.id, w: "full", minW: 0, pad: 14, radius: 10, fill: "surface-1", border: "border-weak", gap: 7,
+      }, [
+        skillTitle(item),
+        ui.text(item.description, { color: "text-base", wrap: true, w: "full", size: 13, lineHeight: 19 }),
+        ui.spacer(),
+        ui.row({ w: "full", align: "center", gap: 6, wrap: true }, [
+          ...(status ? [ui.badge({ text: status, variant: item.unavailable ? "warning" : update ? "accent" : "success" })] : []),
+          note("v" + (item.installed?.version || item.version) + (update ? " → " + item.version : "")),
+          ui.spacer(),
+          ...actions,
+        ]),
       ])
     })
-    if (!rows.length) {
-      const empty = search ? "没有匹配的技能，请尝试其他关键词。"
-        : skills.filter === "installed" ? "本工作区还没有安装技能。" : "暂无可安装的技能，请联系管理员发布。"
-      if (busy) rows.push(note("正在加载技能目录…"))
-      else if (!skills.error && (!skills.notice || search || skills.filter === "installed")) rows.push(note(empty))
-    }
-    return [
-      ui.row({ w: "full", align: "center", gap: 12 }, [
+    const toolbar = narrow ? ui.col : ui.row
+    const content = [
+      toolbar({ w: "full", align: narrow ? "stretch" : "center", gap: 12 }, [
         ui.segmented({
           key: "filter", showLabels: true, value: skills.filter,
-          items: [{ id: "all", label: "全部技能" }, { id: "installed", label: "已安装 " + installed.length }],
+          items: [
+            { id: "all", label: "全部 " + groups.all.length },
+            { id: "installed", label: "已安装 " + installed.length },
+            { id: "updates", label: "可更新 " + groups.updates.length },
+          ],
           onChange: ({ value }) => {
             skills.filter = value
             skillChanged.Fire()
           },
         }),
-        ui.field({ key: "search", editor: query, grow: 1, minW: 0, placeholder: "搜索名称或说明", label: "搜索技能" }),
+        ui.field({
+          key: "search", editor: query, ...(narrow ? { w: "full" } : { grow: 1 }), minW: 0,
+          icon: "magnifying-glass", clearable: !!text, placeholder: "搜索技能名称、说明或标识", label: "搜索技能",
+        }),
       ]),
       ...(skills.notice ? [note(skills.notice)] : []),
-      ui.col({ ...scroll, key: "catalog-" + skills.filter, label: "技能列表" }, rows),
     ]
+    if (rows.length) {
+      content.push(ui.row({
+        key: "catalog-" + skills.filter, w: "full", gap: 12, cols: narrow ? 1 : 2, wrap: true, align: "stretch", label: "技能列表",
+      }, rows))
+      return content
+    }
+    if (skills.error || (skills.notice && !skills.list.length)) return content
+    const empty = {
+      all: "暂无可安装的技能，请联系管理员发布。",
+      installed: "本工作区还没有安装技能。",
+      updates: installed.some((item) => item.unavailable) ? "部分技能不在当前目录中，请刷新后检查更新。" : "暂无可用更新。",
+    }
+    content.push(ui.col({ key: "empty", w: "full", py: 48, gap: 12, center: true }, [
+      ui.icon("graduation-cap", { size: 24, color: "icon-weak" }),
+      note(busy ? "正在加载技能目录…" : search ? "没有匹配的技能，请尝试其他关键词。" : empty[skills.filter]),
+      ...(!busy && (text || skills.filter !== "all") ? [ui.button({
+        key: "reset", text: "查看全部技能", variant: "neutral", onPress: () => {
+          query.SetText("")
+          skills.filter = "all"
+          skillChanged.Fire()
+        },
+      })] : []),
+    ]))
+    return content
   }
 
   function skillDetail(item, busy) {
@@ -372,34 +414,38 @@ module.exports = plugin.defineWindow((ctx) => {
         ? [label("技能指令 · Markdown 原文"), ui.text(skills.content, { mono: true, wrap: true, selectable: true, size: 12, lineHeight: 19 })]
         : busy ? [note("正在读取技能内容…")] : []
     return [
-      ui.row({ w: "full", gap: 8, align: "center" }, [skillTitle(item), label(version)]),
-      ui.col({ ...scroll, key: "detail-" + item.id, label: "技能详情", fill: "bg-weak", pad: 14, radius: 8 },
-        [label("技能标识 · prism-" + item.id), note(item.description), ...body]),
+      ui.col({ w: "full", gap: 6 }, [
+        skillTitle(item),
+        ui.text("prism-" + item.id + "  ·  v" + version, { mono: true, wrap: true, size: 12, color: "text-muted", selectable: true }),
+        note(item.description),
+      ]),
+      ...(body.length ? [ui.col({
+        key: "detail-" + item.id, w: "full", maxH: 360, scrollY: true, role: "region", focusable: true,
+        label: "技能详情", gap: 10, fill: "bg-weak", pad: 16, radius: 8,
+      }, body)] : []),
       ...(!removing && (!item.installed || update) && skills.content
         ? [note("安装仅写入一份 Markdown 文件。助手可在相关任务中使用这些指令，请先核对原文。")] : []),
       ui.row({ w: "full", align: "center", gap: 8 }, actions),
     ]
   }
 
-  ctx.AddDialog({
+  ctx.AddSettingsPage({
     id: "skill-center",
     title: "技能中心",
-    size: "large",
+    icon: "graduation-cap",
+    description: "技能仅安装到本机当前工作区，重新打开工作区后生效。",
+    renderActions: () => {
+      skillChanged.Version()
+      if (skills.detail) return null
+      return ui.button({
+        key: "refresh", text: "刷新", icon: "refresh", variant: "ghost-muted",
+        disabled: !!skills.pending, loading: !!skills.pending, onPress: () => loadSkills("skills"),
+      })
+    },
     render: () => {
       skillChanged.Version()
       const busy = !!skills.pending
-      return ui.col({ key: "skills", w: "full", h: "full", pad: 20, gap: 12 }, [
-        ui.row({ w: "full", align: "center", gap: 8 }, [
-          ui.icon("graduation-cap", { size: 18, color: "accent" }),
-          ui.text("技能中心", { size: 16, weight: "semibold", color: "text-strong" }),
-          ui.spacer(),
-          ...(!skills.detail ? [ui.button({
-            key: "refresh", text: "刷新", icon: "refresh", variant: "ghost-muted", disabled: busy, loading: busy,
-            onPress: () => loadSkills("skills"),
-          })] : []),
-          ui.iconButton({ key: "close", icon: "close", label: "关闭技能中心", onPress: () => dialog.Close() }),
-        ]),
-        note("按当前账号和工作区在本机安装，重新打开工作区后生效。"),
+      return ui.col({ key: "skills", w: "full", gap: 16 }, [
         ...(skills.error ? [warning(skills.error)] : []),
         ...(skills.detail ? skillDetail(skills.detail, busy) : skillList(busy)),
       ])
@@ -411,6 +457,7 @@ module.exports = plugin.defineWindow((ctx) => {
     order: -1,
     render: () => ui.row({
       key: "skills", role: "button", label: "技能中心", help: "管理本机工作区技能  /prism-skills",
+      selected: app.Route().settingsPage === skillPage,
       w: "full", align: "center", gap: 8, px: 8, py: 6, radius: 6, hover: "surface-hover", press: "surface-press",
       onPress: openSkills,
     }, [ui.icon("graduation-cap", { size: 16 }), ui.text("技能中心", { size: 13 })]),
@@ -440,5 +487,10 @@ module.exports = plugin.defineWindow((ctx) => {
     return policy
   })
   task.defer(() => refreshDisplay(true))
-  task.defer(() => request({ action: "status" }))
+  // The account bridge handles one request at a time, including during plugin reload.
+  task.defer(async () => {
+    await request({ action: "status" })
+    skills.pending = ""
+    return enterSkills(app.Route())
+  })
 })
