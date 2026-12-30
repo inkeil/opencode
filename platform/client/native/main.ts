@@ -342,7 +342,7 @@ async function showWorkspace(service: Service) {
   const directory = mkdtempSync(join(home, "plugins-"))
   const plugin = join(directory, "prism")
   const key = crypto.randomUUID()
-  let busy = false
+  let busy: Promise<void> | undefined
   let app: Bun.Subprocess | undefined
   const bridge = Bun.serve({
     hostname: "127.0.0.1",
@@ -375,22 +375,21 @@ async function showWorkspace(service: Service) {
       }
       if (input.action === "workspace-overview")
         return Response.json(state.next || state.returning ? {} : service.overview ?? {}, { headers: { "Cache-Control": "no-store" } })
-      if (!state.next && !state.returning && typeof input.action === "string" && input.action.startsWith("personal-")) {
-        if (!service.personal) return result(undefined, "此工作区暂不支持个人模型")
-        if (busy && input.action !== "personal-list") return result(undefined, "正在同步，请稍后再试。")
-        const editing = input.action !== "personal-list"
-        if (editing) busy = true
-        try {
-          return Response.json(await service.personal.handle(input), { headers: { "Cache-Control": "no-store" } })
-        } catch (err) {
-          return result(undefined, message(err))
-        } finally {
-          if (editing) busy = false
-        }
+      // Closing the account dialog does not cancel its poll. Let the next panel
+      // load after it finishes, but never queue an edit, install or sign-out.
+      if (input.action === "status" || input.action === "skills") {
+        while (busy && !req.signal.aborted) await busy
       }
-      if (busy || state.next || state.returning) return result(undefined, "切换中，请先关闭原工作区窗口")
-      busy = true
+      if (req.signal.aborted || app?.exitCode != null) return new Response(null, { status: 204 })
+      if (state.next || state.returning) return result(undefined, "切换中，请先关闭原工作区窗口")
+      if (busy && input.action !== "personal-list") return result(undefined, "正在同步，请稍后再试。")
+      const pending = input.action === "personal-list" ? undefined : Promise.withResolvers<void>()
+      if (pending) busy = pending.promise
       try {
+        if (typeof input.action === "string" && input.action.startsWith("personal-")) {
+          if (!service.personal) return result(undefined, "此工作区暂不支持个人模型")
+          return Response.json(await service.personal.handle(input), { headers: { "Cache-Control": "no-store" } })
+        }
         if (["skills", "skill-preview", "skill-install", "skill-remove"].includes(input.action)) {
           if (!service.skills) throw new ClientError("当前工作区不支持技能中心")
           return Response.json(await service.skills.handle(input), { headers: { "Cache-Control": "no-store" } })
@@ -406,7 +405,10 @@ async function showWorkspace(service: Service) {
       } catch (err) {
         return result(undefined, message(err))
       } finally {
-        busy = false
+        if (pending) {
+          busy = undefined
+          pending.resolve()
+        }
       }
     },
   })
@@ -430,7 +432,7 @@ async function showWorkspace(service: Service) {
     if ((await app.exited) !== 0) throw Error("工作区异常退出，请重启客户端。")
   } finally {
     bridge.stop(true)
-    while (busy) await Bun.sleep(50)
+    await busy
     rmSync(directory, { recursive: true, force: true })
   }
 }
