@@ -6,6 +6,8 @@
     "command.unmuteAll": "取消所有浏览器标签页的静音",
     "command.playing": "转到正在播放音频的浏览器标签页",
     "zoom.resetHint": "页面缩放为 {{percent}}%，单击可重置为 100%",
+    "settings.description": "设置链接、声音、扩展和浏览数据",
+    "settings.behavior.title": "浏览行为",
     "settings.sound.title": "声音",
     "settings.sound.muteAgent.title": "将智能体打开的网页静音",
     "settings.sound.muteAgent.description": "单击标签页上的扬声器图标可取消该页的静音。",

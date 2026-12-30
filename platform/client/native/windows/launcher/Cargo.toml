@@ -15,9 +15,9 @@ opt-level = 2
 
 [dependencies]
 opencode-ui = { path = "../../../../../packages/desktop/crates/opencode-ui" }
-rune = { git = "https://github.com/anomalyco/rune", rev = "591bc516d500b169855c176a50eab40f38c11dec", default-features = false, features = ["accessibility", "ico", "jpeg", "png", "svg", "svg-raster", "tt-hinting", "wgsl-compiler"] }
-rune-kit = { package = "rune-kit-core", git = "https://github.com/anomalyco/rune", rev = "591bc516d500b169855c176a50eab40f38c11dec" }
-rune-knobs = { git = "https://github.com/anomalyco/rune", rev = "591bc516d500b169855c176a50eab40f38c11dec" }
+rune = { git = "https://github.com/anomalyco/rune", rev = "0fd8df2c22868b647138cae634ff9f9911ac6344", default-features = false, features = ["accessibility", "ico", "jpeg", "png", "svg", "svg-raster", "tt-hinting", "wgsl-compiler"] }
+rune-kit = { package = "rune-kit-core", git = "https://github.com/anomalyco/rune", rev = "0fd8df2c22868b647138cae634ff9f9911ac6344" }
+rune-knobs = { git = "https://github.com/anomalyco/rune", rev = "0fd8df2c22868b647138cae634ff9f9911ac6344" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 base64 = "0.22"

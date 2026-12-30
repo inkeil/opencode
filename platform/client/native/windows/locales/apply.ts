@@ -6,7 +6,6 @@ import { parseArgs } from "node:util"
 import zh from "./zh.json"
 import client from "./client-zh.json"
 import plugins from "./plugins.json"
-import status from "./plugin-status.json"
 import { about } from "../workspace/about"
 import { themes } from "../workspace/themes"
 import { modelErrors } from "./model-errors"
@@ -83,49 +82,12 @@ async function fill(name: string, path: string, order: string[], translations: C
 }
 
 // Rune merges layers in order. Only missing strings and the reviewed client labels go last.
-// Built-in plugins still use fill/ before locales/.
+// The plugin inspector uses rune.plugins.inspector.status.* from this catalog.
 await fill("desktop", base, layers, zh, layer)
 files.set(manifest, { ...config, layers: [...layers, layer] })
+// Built-in plugins use fill/ before locales/. Leave third-party plugin metadata intact.
 for (const [id, translations] of Object.entries(plugins)) {
   await fill(id, join(desktop, "plugins", id, "locales"), ["fill", "."], translations, "fill")
-}
-
-// This settings row reads the built-in manifest and status labels directly,
-// outside Rune's catalogs. Localize the row only, leaving third-party plugin
-// metadata, identifiers, runtime permissions and all other locales intact.
-const view = join(desktop, "apps/desktop/src/plugin_host/ui/view.rs")
-const sourceText = await Bun.file(view).text()
-const start = sourceText.indexOf("fn status(lp: &Plugin, dev: bool) -> String {")
-const end = sourceText.indexOf("    if !opencode_plugin_runtime::capabilities::is_privileged_tier", start)
-const description = "parts.extend(lp.manifest.description.clone().filter(|d| !d.is_empty()));"
-const original = sourceText.slice(start, end)
-const cases = (words: Catalog) => Object.entries(words)
-  .map(([key, value]) => "            " + JSON.stringify(key) + " => " + JSON.stringify(value) + ",")
-  .join("\n")
-let next = sourceText
-if (start >= 0 && end > start && original.includes(description)) {
-  const updated = original
-    .replaceAll("lp.tier.label()", "prism_label(lp.tier.label())")
-    .replaceAll("lp.life.label()", "prism_label(lp.life.label())")
-    .replace(description, `fn prism_label(text: &str) -> &str {
-        if opencode_i18n::locale().id() != "zh" { return text; }
-        match text {
-${cases(status.words)}
-            _ => text,
-        }
-    }
-    if let Some(text) = lp.manifest.description.as_deref().filter(|d| !d.is_empty()) {
-        let translated = if lp.tier == Tier::Bundled && opencode_i18n::locale().id() == "zh" {
-            match text {
-${cases(status.descriptions)}
-                _ => text,
-            }
-        } else { text };
-        parts.push(translated.to_owned());
-    }`)
-  next = sourceText.slice(0, start) + updated + sourceText.slice(end)
-} else if (!original.includes("fn prism_label(")) {
-  console.warn("桌面插件设置页已变化，跳过插件状态和内置插件说明翻译。")
 }
 
 await modelErrors(desktop, values.check)
@@ -137,5 +99,4 @@ if (!values.check) {
     await mkdir(dirname(path), { recursive: true })
     await Bun.write(path, JSON.stringify(value, null, 2) + "\n")
   }
-  if (next !== sourceText) await Bun.write(view, next)
 }
