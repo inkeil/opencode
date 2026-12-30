@@ -1,6 +1,6 @@
 import { fail, log, rows, transaction } from "./store"
 import { connection } from "./provider"
-import { finished, usage } from "./gateway"
+import { httpFailure, ModelFailure, ModelReply } from "./client/model-response"
 import { resolve } from "./profile"
 
 const tests = { text: "文本问答", tools: "工具调用", stream: "流式输出", image: "图片识别", reasoning: "推理输出" }
@@ -60,18 +60,15 @@ export async function testModel(data: Record<string, unknown>, email: string, si
         ...sample(kind),
       }),
     })
-    if (!response.ok || !response.body) {
-      await response.body?.cancel()
-      if ([401, 403].includes(response.status)) fail(502, "供应商拒绝访问，请检查凭据和模型权限")
-      if (response.status === 429) fail(502, "供应商限流或额度不足，请稍后再试")
-      fail(502, "供应商拒绝测试请求（HTTP " + response.status + "），请检查模型 ID 和接口兼容性")
-    }
+    if (!response.ok) throw await httpFailure(response)
+    if (!response.body) fail(502, "供应商未返回测试内容，请检查接口兼容性")
     const tokens = await verify(response.body, kind)
     return { tokens, latencyMs: Math.round(performance.now() - start) }
   } catch (error) {
     if (error instanceof Response) throw error
     if (timeout.aborted) fail(504, "测试超过 30 秒，请检查网络或模型响应速度")
     if (signal?.aborted) fail(408, "测试已取消")
+    if (error instanceof ModelFailure) throw error.response()
     if (error instanceof SyntaxError) fail(502, "供应商响应格式无效，请检查 Chat Completions 接口")
     fail(502, "测试失败，请检查供应商连接和响应格式")
   } finally {
@@ -125,8 +122,7 @@ async function verify(body: ReadableStream<Uint8Array>, kind: Kind) {
   let size = 0
   let buffer = ""
   let text = false
-  let complete = false
-  let tokens: number | undefined
+  const reply = new ModelReply()
   for await (const chunk of body) {
     size += chunk.byteLength
     if (size > 262144) fail(502, "测试响应超过 256 KB，已停止接收")
@@ -142,23 +138,24 @@ async function verify(body: ReadableStream<Uint8Array>, kind: Kind) {
         .join("\n")
       if (!data) continue
       if (data === "[DONE]") {
-        if (!complete || !text) fail(502, "缺少增量文本或有效的结束原因")
-        if (tokens === undefined) fail(502, "流式响应未返回 usage.total_tokens，请检查 include_usage 支持")
+        const { reason, tokens } = reply.result(true)
+        if (reason === "内容过滤") throw new ModelFailure("content_filter")
+        if (!text) fail(502, "流式响应缺少增量文本")
         return tokens
       }
       const packet = JSON.parse(data)
-      if (packet?.error || !Array.isArray(packet?.choices)) fail(502, "流式响应缺少有效的 choices")
-      if (finished(packet.choices)) complete = true
-      if (packet.usage) tokens = usage(packet.usage)
+      reply.read(packet)
       const delta = packet.choices[0]?.delta?.content
       if (typeof delta === "string" && delta.trim()) text = true
     }
   }
   if (kind === "stream") fail(502, "流式响应缺少 [DONE] 结束标记，请检查 SSE 格式")
   const result = JSON.parse(buffer + decoder.decode())
+  reply.read(result)
+  const { reason, tokens } = reply.result(false)
+  if (reason === "内容过滤") throw new ModelFailure("content_filter")
   const message = result?.choices?.[0]?.message
-  if (!message || result.error || !finished(result.choices)) fail(502, "供应商未返回有效消息和结束原因")
-  if (result.usage?.total_tokens == null) fail(502, "未返回 usage.total_tokens，无法结算用量")
+  if (!message) fail(502, "供应商未返回有效消息")
   if (kind === "tools") {
     const call = message.tool_calls?.[0]
     const valid =
@@ -193,5 +190,5 @@ async function verify(body: ReadableStream<Uint8Array>, kind: Kind) {
         fail(502, "未收到独立推理字段。请检查思考设置，部分供应商不会返回推理过程。")
     }
   }
-  return usage(result.usage)
+  return tokens
 }

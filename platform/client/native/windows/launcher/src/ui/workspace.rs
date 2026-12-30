@@ -12,6 +12,7 @@ use serde_json::Value;
 use super::{
     Action, State,
     controls::{caption, notice, primary, secondary},
+    entry_model,
 };
 
 impl PopupHost for State {
@@ -105,9 +106,11 @@ fn amount(n: i64) -> String {
 }
 
 pub fn panel(s: &State, p: &Pal, session: &Value) -> El {
+    let internal = session["billingMode"] == "internal";
     let email = session["email"].as_str().unwrap_or_default();
     let active = session["active"]["id"].as_i64();
     let model = session["model"].as_str().unwrap_or_default();
+    let entry = entry_model(session);
     let spaces = session["spaces"]
         .as_array()
         .into_iter()
@@ -129,9 +132,10 @@ pub fn panel(s: &State, p: &Pal, session: &Value) -> El {
                 .as_i64()
                 .map(amount)
                 .unwrap_or_else(|| "—".into());
+            let estimate = if internal { "预估 " } else { "" };
             Some((
                 name.to_owned(),
-                format!("{} · {price} 点 / 次", one_line(name)),
+                format!("{} · {estimate}{price} 点 / 次", one_line(name)),
             ))
         })
         .collect();
@@ -152,6 +156,7 @@ pub fn panel(s: &State, p: &Pal, session: &Value) -> El {
                         .shrink()
                         .truncate(),
                 )
+                .child(secondary(p, "刷新", Action::Refresh, s.interactive()))
                 .child(secondary(p, "退出登录", Action::Logout, s.interactive())),
         )
         .child(selector(
@@ -166,8 +171,14 @@ pub fn panel(s: &State, p: &Pal, session: &Value) -> El {
                     model: String::new(),
                 })
             },
-        ))
-        .child(selector(
+        ));
+    if entry == Some("") {
+        body = body.child(notice(
+            p,
+            "当前工作区没有共享模型。进入后可在设置 → 个人模型接入自己的模型。",
+        ));
+    } else {
+        body = body.child(selector(
             s,
             p,
             "模型",
@@ -180,21 +191,30 @@ pub fn panel(s: &State, p: &Pal, session: &Value) -> El {
                 })
             },
         ));
+    }
 
     let info = &session["info"];
-    let ready = info.is_object() && active.is_some() && !model.is_empty();
+    let ready = entry.is_some();
     if info.is_object() {
-        let plan = info["plan"].as_str().unwrap_or("未开通套餐");
-        let balance = amount(info["balance"].as_i64().unwrap_or_default());
-        let quota = info["quota"].as_i64().unwrap_or_default();
-        let left = amount(quota.saturating_sub(info["used"].as_i64().unwrap_or_default()));
-        body = body.child(notice(
-            p,
-            &format!("{plan}    ·    余额 {balance} 点    ·    剩余 {left} 次"),
-        ));
+        let mut usage = if internal {
+            "内部使用".to_owned()
+        } else {
+            let plan = info["plan"].as_str().unwrap_or("未开通套餐");
+            let balance = amount(info["balance"].as_i64().unwrap_or_default());
+            let quota = info["quota"].as_i64().unwrap_or_default();
+            let left = amount(quota.saturating_sub(info["used"].as_i64().unwrap_or_default()));
+            format!("商业计费 · {plan} · 余额 {balance} 点 · 剩余 {left} 次")
+        };
+        if let Some(tokens) = info["tokens"].as_i64() {
+            usage.push_str(&format!("\n个人本月 {} Token", amount(tokens)));
+            if let Some(cost) = info["cost"].as_i64() {
+                usage.push_str(&format!(" · 预估成本 {} 点", amount(cost)));
+            }
+        }
+        body = body.child(notice(p, &usage));
         if !ready && s.view.feedback.is_empty() {
             body = body.child(caption(
-                "暂无可用模型。请检查套餐有效期和工作区授权。",
+                "暂无可用模型，请联系管理员检查工作区授权后刷新。",
                 p.danger,
             ));
         }

@@ -209,7 +209,7 @@ function MemberForm({ item, close, added }) {
           </select>
         </Field>
         {role === "管理员" ? (
-          <Notice tone="amber">管理员可管理本区普通成员、成员预算和密钥，并查看工作区账单和审计日志。</Notice>
+          <Notice tone="amber">管理员可管理本区普通成员、成员预算和密钥，并查看工作区用量明细和审计日志。</Notice>
         ) : (
           item.role === "管理员" && <Notice tone="amber">保存后，该账号将失去本工作区的管理权限。</Notice>
         )}
@@ -278,7 +278,7 @@ function Budgets() {
               <CalendarClock size={15} />
               下次重置（本地时间）{date(s.reset)}
             </span>
-            <span>已用点数含已结算和预占，每月按 UTC 重置。</span>
+            <span>已用点数包含两种模式下的已结算和预占成本，每月按 UTC 重置。</span>
           </div>
         </div>
       </Panel>

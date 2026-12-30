@@ -133,13 +133,14 @@ async function account(input: Input) {
       throw new ClientError("请选择工作区和模型")
     const { space, model } = current()
     const data = select ? await summary(current(), Number(input.space), String(input.model), true) : await summary()
-    if (space !== data.active?.id || model !== data.model) persistDevice()
+    const selection = current()
+    if (space !== selection.space || model !== selection.model) persistDevice()
     await state.service?.sync(data)
     return data
   }
   if (input.action !== "enter") throw new ClientError("未知操作")
   const data = await summary()
-  if (data.email !== input.email || data.active?.id !== input.space || input.model !== data.model)
+  if (data.email !== input.email || data.active?.id !== input.space || input.model !== (data.model ?? ""))
     throw new ClientError("工作区或授权已变更，请刷新后再试")
   await enter(data)
   persistDevice()
@@ -211,7 +212,7 @@ async function exitCommand() {
 async function handoff() {
   await rotating?.catch(() => {})
   const account = saved()
-  if (session?.remember || !account?.space || !account.model || flow || state.returning || origin !== lastAddress()) {
+  if (session?.remember || !account?.space || flow || state.returning || origin !== lastAddress()) {
     console.log("UPDATE_SESSION null")
     return false
   }
@@ -244,7 +245,7 @@ async function resume(input: Input) {
     // Do not silently switch to a different profile if access was revoked during installation.
     const { space, model } = account
     const data = await summary(account, space, model, !remember)
-    if (!space || !model || data.active?.id !== space || data.model !== model) {
+    if (!space || data.active?.id !== space || data.model !== model || (!model && data.billingMode !== "internal")) {
       if (remember) return { data }
       throw new ClientError("原工作区或模型已不可用，请重新登录")
     }
@@ -372,6 +373,19 @@ async function showWorkspace(service: Service) {
         }
         return Response.json({ display: appearance }, { headers: { "Cache-Control": "no-store" } })
       }
+      if (!state.next && !state.returning && typeof input.action === "string" && input.action.startsWith("personal-")) {
+        if (!service.personal) return result(undefined, "此工作区暂不支持个人模型")
+        if (busy && input.action !== "personal-list") return result(undefined, "正在同步，请稍后再试。")
+        const editing = input.action !== "personal-list"
+        if (editing) busy = true
+        try {
+          return Response.json(await service.personal.handle(input), { headers: { "Cache-Control": "no-store" } })
+        } catch (err) {
+          return result(undefined, message(err))
+        } finally {
+          if (editing) busy = false
+        }
+      }
       if (busy || state.next || state.returning) return result(undefined, "切换中，请先关闭原工作区窗口")
       busy = true
       try {
@@ -398,6 +412,7 @@ async function showWorkspace(service: Service) {
     mkdirSync(plugin)
     await Bun.write(join(plugin, "plugin.toml"), Bun.file(join(import.meta.dir, "rune/plugin.toml")))
     await Bun.write(join(plugin, "layout.js"), Bun.file(join(import.meta.dir, "rune/layout.js")))
+    await Bun.write(join(plugin, "personal.js"), Bun.file(join(import.meta.dir, "rune/personal.js")))
     const script = await Bun.file(join(import.meta.dir, "rune/init.js")).text()
     await Bun.write(join(plugin, "init.js"), script.replace("__PRISM_ENDPOINT__", bridge.url.origin + "/account").replace("__PRISM_KEY__", key))
     if (service.env.RUNE_DIRS_ROOT) prepareLayout(service.env.RUNE_DIRS_ROOT)

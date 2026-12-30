@@ -7,6 +7,8 @@ export type Account = { token: string; expires: number; space?: number; model?: 
 type Space = { id: number; name: string; role: string }
 export type Summary = {
   email: string
+  // Legacy gateways enforce subscriptions and do not report a mode.
+  billingMode?: "internal" | "commercial"
   spaces: Space[]
   active?: Space
   models: { name: string; price: number; profile?: Profile }[]
@@ -22,6 +24,8 @@ export type Summary = {
     personal: number
     mine: number
     tokens: number
+    calls?: number
+    cost?: number
   }
 }
 export function address(input: string) {
@@ -180,9 +184,11 @@ export async function summary(account = current(), space = account.space, model 
     throw err
   })
   if (select && model && !data.models.some((x) => x.name === model))
-    throw new ClientError("此工作区未授权该模型或订阅已过期")
+    throw new ClientError(data.billingMode === "internal" ? "此工作区未授权该模型" : "此工作区未授权该模型或订阅已过期")
   const selected = data.models.find((x) => x.name === model) ?? data.models[0]
-  if (data.active?.id !== account.space || selected?.name !== account.model) {
+  // A mode change can temporarily hide every model. Keep the preference, never expose an unavailable model.
+  const expired = data.billingMode === "commercial" && data.info && data.info.expires <= Date.now()
+  if (data.active?.id !== account.space || (!expired && selected?.name !== account.model)) {
     if (saved()?.token !== account.token) throw new ClientError("登录已变更，请刷新", 401)
     save({ ...account, space: data.active?.id, model: selected?.name })
   }
@@ -191,11 +197,12 @@ export async function summary(account = current(), space = account.space, model 
 export function requireModel(data: Summary) {
   const info = data.info
   if (!info || !data.active) throw new ClientError("请联系管理员加入工作区")
-  if (info.expires <= Date.now()) throw new ClientError("订阅已过期或未开通")
+  const commercial = data.billingMode !== "internal"
+  if (commercial && info.expires <= Date.now()) throw new ClientError("订阅已过期或未开通")
   const model = data.models.find((x) => x.name === data.model)
   if (!model) throw new ClientError("当前工作区没有已授权模型")
-  if (info.used >= info.quota) throw new ClientError("套餐次数已用完")
-  if (info.balance < model.price) throw new ClientError("余额不足")
+  if (commercial && info.used >= info.quota) throw new ClientError("套餐次数已用完")
+  if (commercial && info.balance < model.price) throw new ClientError("余额不足")
   if (info.budget && info.spent + model.price > info.budget) throw new ClientError("工作区月预算不足")
   if (info.personal && info.mine + model.price > info.personal) throw new ClientError("个人月预算不足")
   return { space: data.active.id, model: model.name }

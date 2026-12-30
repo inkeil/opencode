@@ -5,6 +5,8 @@ import { pathToFileURL } from "node:url"
 import type { Profile } from "../profile"
 import { type Account, ClientError, ensureAccess, origin, request, requireModel, type Summary } from "./account"
 import { skillCenter } from "./skills"
+import { personalModels, type PersonalModel } from "./personal"
+import { clientFailure } from "./model-response"
 
 function variants(profile: Profile) {
   if (!profile.reasoning) return []
@@ -47,11 +49,19 @@ function modelConfig({ name, profile }: Summary["models"][number]) {
   }
 }
 
-function catalog(models: Summary["models"], preferred: string) {
+function catalog(models: Summary["models"], preferred: string, personal?: PersonalModel[]) {
   const selected = models.find((m) => m.name === preferred) ?? models[0]
+  const own = personal?.map((item) => [item.id, {
+    name: item.name,
+    limit: { context: 32000, output: 4096 },
+    capabilities: { tools: item.tools, input: ["text"], output: ["text"] },
+  }])
   return JSON.stringify({
-    model: selected && "prism/" + selected.name,
-    providers: { prism: { models: Object.fromEntries(models.map((m) => [m.name, modelConfig(m)])) } },
+    model: selected ? "prism/" + selected.name : !preferred && personal?.[0] ? "prism-personal/" + personal[0].id : undefined,
+    providers: {
+      prism: { models: Object.fromEntries(models.map((m) => [m.name, modelConfig(m)])) },
+      ...(own?.length ? { "prism-personal": { models: Object.fromEntries(own) } } : {}),
+    },
   })
 }
 
@@ -70,7 +80,11 @@ function cli() {
   ]
 }
 export async function connect(account: Account, data: Summary, desktop?: { home: string; name?: string }) {
-  const active = requireModel(data)
+  // Shared-model budgets are enforced on each call by the gateway. They should not block opening
+  // the desktop to manage a personal model, including for a member who has no shared model yet.
+  const active = desktop && data.billingMode === "internal" && data.active && data.info
+    ? { space: data.active.id, model: data.models.find((m) => m.name === data.model)?.name ?? "" }
+    : requireModel(data)
   const endpoint = origin
   const cmd = cli()
   const profile = new Bun.CryptoHasher("sha256")
@@ -79,6 +93,12 @@ export async function connect(account: Account, data: Summary, desktop?: { home:
   const root = join(desktop?.home ?? join(homedir(), ".prism"), "profiles", profile)
   mkdirSync(root, { recursive: true, mode: 0o700 })
   const skills = desktop ? skillCenter(root, active.space) : undefined
+  const directory = () => request<Pick<Summary, "models" | "billingMode">>("模型目录", { space: active.space }, account)
+  const own = desktop ? personalModels(root, profile, async () => {
+    if (origin !== endpoint) return false
+    const latest = await directory().catch(() => undefined)
+    return latest?.billingMode === "internal" && origin === endpoint
+  }) : undefined
   const base: Record<string, string | undefined> = {
     ...process.env,
     OPENCODE_DB: join(root, "opencode.db"),
@@ -99,6 +119,7 @@ export async function connect(account: Account, data: Summary, desktop?: { home:
   const { pass } = await request<{ pass: string }>("连接", { space: active.space }, account)
   // OpenCode and its tools see only a random capability for this loopback relay.
   const capability = crypto.randomUUID()
+  const privateCapability = crypto.randomUUID()
   const relay = Bun.serve({
     port: 0,
     hostname: "127.0.0.1",
@@ -107,6 +128,8 @@ export async function connect(account: Account, data: Summary, desktop?: { home:
     maxRequestBodySize: 8388608,
     async fetch(req) {
       const path = new URL(req.url).pathname
+      if (own && path === "/personal/v1/chat/completions" && req.method === "POST" &&
+          req.headers.get("authorization") === "Bearer " + privateCapability) return own.relay(req)
       if (
         req.headers.get("authorization") !== "Bearer " + capability ||
         path !== "/v1/chat/completions" ||
@@ -138,8 +161,16 @@ export async function connect(account: Account, data: Summary, desktop?: { home:
     policies: [
       { action: "provider.use", resource: "*", effect: "deny" },
       { action: "provider.use", resource: "prism", effect: "allow" },
+      ...(own ? [{ action: "provider.use", resource: "prism-personal", effect: "allow" }] : []),
     ],
     providers: {
+      ...(own ? {
+        "prism-personal": {
+          name: "个人模型",
+          package: "@opencode/ai/providers/openai-compatible",
+          settings: { apiKey: privateCapability, baseURL: relay.url.origin + "/personal/v1" },
+        },
+      } : {}),
       prism: {
         name: desktop?.name || "工作区模型",
         package: "@opencode/ai/providers/openai-compatible",
@@ -151,7 +182,7 @@ export async function connect(account: Account, data: Summary, desktop?: { home:
   // OpenCode watches this file. Keep secrets in the small environment overlay,
   // and isolate each process even when two clients share the same workspace.
   const file = join(root, "models-" + crypto.randomUUID() + ".json")
-  let current = catalog(data.models, active.model)
+  let current = catalog(data.models, active.model, data.billingMode === "internal" ? own?.list() : undefined)
   let timer: ReturnType<typeof setInterval> | undefined
   let closed = false
   function stop() {
@@ -201,12 +232,12 @@ export async function connect(account: Account, data: Summary, desktop?: { home:
       const revision = ++version
       const result =
         latest ??
-        (await request<Pick<Summary, "models">>("模型目录", { space: active.space }, account).catch((err) =>
-          err.status === 401 || err.status === 403 ? { models: [] } : undefined,
+        (await directory().catch((err) =>
+          err.status === 401 || err.status === 403 ? { models: [], billingMode: undefined } : undefined,
         ))
       if (!result) return
-      const next = catalog(result.models, active.model)
-      if (next === current) return
+      const next = catalog(result.models, active.model, result.billingMode === "internal" ? own?.list() : undefined)
+      if (next === current) return true
       // Defer changes while a turn is running. No project writes or forced restart.
       const res = await fetch(new URL("/api/session/active", ready), {
         headers: { authorization: "Basic " + btoa("opencode:" + password) },
@@ -221,6 +252,7 @@ export async function connect(account: Account, data: Summary, desktop?: { home:
         writeFileSync(file + ".tmp", next, { mode: 0o600 })
         renameSync(file + ".tmp", file)
         current = next
+        return true
       } finally {
         rmSync(file + ".tmp", { force: true })
       }
@@ -232,25 +264,39 @@ export async function connect(account: Account, data: Summary, desktop?: { home:
       close,
       sync,
       skills,
+      personal: own && {
+        async handle(input: Record<string, unknown>) {
+          const result = await own.handle(input)
+          if ((input.action === "personal-save" || input.action === "personal-remove") && !(await sync().catch(() => false)))
+            return { ...result, notice: "模型目录等待同步，当前任务结束、网络恢复后将自动刷新。" }
+          return result
+        },
+      },
       ready,
       env,
       alive: () => child.exitCode === null,
-      interactive: (prompt: string[]) =>
-        Bun.spawn([...cmd, ...(prompt.length ? ["run"] : []), ...args, ...(prompt.length ? ["--", ...prompt] : [])], {
+      async interactive(prompt: string[]) {
+        if (!prompt.length) return Bun.spawn([...cmd, ...args], {
+          env, stdin: "inherit", stdout: "inherit", stderr: "inherit",
+        }).exited
+        const run = Bun.spawn([...cmd, "run", ...args, "--", ...prompt], {
           env,
           stdin: "inherit",
           stdout: "inherit",
-          stderr: "inherit",
-        }).exited,
+          stderr: "pipe",
+        })
+        await diagnostics(run.stderr, true)
+        return run.exited
+      },
       async send(text: string) {
         const run = Bun.spawn([...cmd, "run", ...args], {
           env,
           stdin: new Blob([text]),
           stdout: "pipe",
-          stderr: "ignore",
+          stderr: "pipe",
         })
-        const output = await new Response(run.stdout).text()
-        if ((await run.exited) !== 0) throw new ClientError("模型调用失败，请刷新用量并检查模型状态")
+        const [output, hint] = await Promise.all([new Response(run.stdout).text(), diagnostics(run.stderr, false)])
+        if ((await run.exited) !== 0) throw new ClientError(hint || "模型调用失败，请刷新用量并检查模型状态")
         return Bun.stripANSI(output).trim()
       },
     }
@@ -259,6 +305,29 @@ export async function connect(account: Account, data: Summary, desktop?: { home:
     throw new ClientError("工作区服务未就绪，请检查本机程序和配置")
   }
 }
+async function diagnostics(stream: ReadableStream<Uint8Array>, echo: boolean) {
+  let pending = ""
+  let last: string | undefined
+  function write(line: string) {
+    const hint = clientFailure(line)
+    if (hint) last = hint
+    if (echo) process.stderr.write(hint ? hint + "\n" : line)
+  }
+  const decoder = new TextDecoder()
+  for await (const chunk of stream) {
+    const lines = (pending + decoder.decode(chunk, { stream: true })).split("\n")
+    pending = lines.pop() ?? ""
+    for (const line of lines) write(line + "\n")
+    if (pending.length > 8192) {
+      write(pending)
+      pending = ""
+    }
+  }
+  pending += decoder.decode()
+  if (pending) write(pending)
+  return last
+}
+
 async function readAddress(stream: ReadableStream<Uint8Array>) {
   let line = ""
   const reader = stream.getReader()

@@ -362,7 +362,7 @@ export function Keys() {
   async function remove(k) {
     const action = k.revoked ? "删除密钥" : "撤销密钥"
     const text = k.revoked
-      ? "从列表中移除已撤销的密钥，历史账单不受影响。"
+      ? "从列表中移除已撤销的密钥，历史用量记录不受影响。"
       : "使用此密钥的程序会立即失去访问权限。此操作无法撤回。"
     if (
       await confirm({

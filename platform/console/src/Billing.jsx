@@ -20,10 +20,84 @@ const mobileRow =
 
 export default function Billing() {
   const { s, tab } = useConsole()
-  if (tab === "套餐与充值" && s.user.root) return <Plans />
-  if (tab === "账单流水" && s.active) return <Records audit={false} />
+  if (tab === "计费模式" && s.user.root) return <BillingSettings />
+  if (tab === "用量明细" && s.active) return <Records audit={false} />
   if (tab === "审计日志" && s.manager) return <Records audit />
   return <Empty title="当前账号无权查看此页面" />
+}
+
+const modes = {
+  internal: {
+    label: "内部使用",
+    description: "共享模型按授权使用，统计 Token 和预估成本，不扣余额或套餐次数。桌面端可接入个人模型。",
+    effect: "成员可在预算内使用已授权的共享模型，也可在桌面端直连个人供应商并自行承担费用。原有余额和套餐次数保留，套餐到期时间不顺延。",
+  },
+  commercial: {
+    label: "商业计费",
+    description: "按有效套餐、剩余次数和余额校验模型调用。可管理套餐、手动充值和冲正。",
+    effect: "所有工作区的新调用将按套餐和余额计费。套餐过期、次数或余额不足时将无法调用。桌面端将停用个人模型，保留本机配置。",
+  },
+}
+export function modeLabel(mode) {
+  return modes[mode]?.label ?? "—"
+}
+
+export function Outcome({ value }) {
+  if (!value) return "—"
+  return <Badge tone={value === "完成" ? "green" : value === "已取消" ? "gray" : "amber"}>{value}</Badge>
+}
+
+function BillingSettings() {
+  const { s, act, confirm, busy } = useConsole()
+  async function change(mode) {
+    const { label, effect } = modes[mode]
+    const ok = await confirm({
+      title: "切换到「" + label + "」？",
+      body: effect + "\n此次切换不清空历史记录和当月预算用量。正在处理的请求仍按原模式结算。",
+      confirm: "确认切换",
+      danger: mode === "commercial",
+    })
+    if (ok) await act("设置计费模式", { mode, revision: s.billingRevision }, "已切换到" + label)
+  }
+  return (
+    <div className="space-y-5">
+      <Panel
+        title="平台计费模式"
+        description="切换后对所有工作区的新请求生效。共享模型始终需要授权，并受工作区和成员预算限制。"
+      >
+        <div role="group" aria-label="选择计费模式" className="grid gap-3 px-5 pb-5 md:grid-cols-2">
+          {Object.entries(modes).map(([mode, item]) => {
+            const current = s.billingMode === mode
+            return (
+              <button
+                type="button"
+                key={mode}
+                aria-pressed={current}
+                aria-label={item.label}
+                disabled={busy || current}
+                onClick={() => change(mode)}
+                className="rounded-xl border border-slate-200 p-4 text-left enabled:hover:border-accent aria-pressed:cursor-default aria-pressed:border-accent aria-pressed:bg-accent-soft aria-pressed:opacity-100"
+              >
+                <span className="flex items-center justify-between gap-2 font-semibold">
+                  {item.label}
+                  {current ? (
+                    <Badge tone="green">当前模式</Badge>
+                  ) : (
+                    <span className="text-xs font-medium text-accent-text">切换模式</span>
+                  )}
+                </span>
+                <span className="mt-2 block text-[13px] leading-6 text-slate-600">{item.description}</span>
+              </button>
+            )
+          })}
+        </div>
+        <div className="border-t border-slate-100 px-5 py-4 text-[13px] leading-6 text-slate-500">
+          共享模型按每次调用设置的点数估算成本。个人模型将对话上下文直接发送给成员选择的供应商，费用自理，不计入网关统计。
+        </div>
+      </Panel>
+      {s.billingMode === "commercial" && <Plans />}
+    </div>
+  )
 }
 
 function terms(plan) {
@@ -291,7 +365,7 @@ function Plans() {
               </Button>
               <Button
                 variant="secondary"
-                onClick={() => go("账单流水", { filter: "billing?state=充值" })}
+                onClick={() => go("用量明细", { filter: "billing?state=充值" })}
                 disabled={busy}
               >
                 <History size={16} />
@@ -399,6 +473,8 @@ function Plans() {
 
 function Records({ audit }) {
   const { s, refresh, query = {}, busy } = useConsole()
+  const commercial = s.billingMode === "commercial"
+  const title = audit ? "操作记录" : "调用与用量记录"
   const [reversal, setReversal] = useState(null)
   const [loading, setLoading] = useState(false)
   const { filter = "", page = 1 } = query
@@ -421,7 +497,7 @@ function Records({ audit }) {
   }
   return (
     <Panel
-      title={audit ? "操作记录" : "交易明细"}
+      title={title}
       description={description}
       actions={!audit && total > 0 && <Export key={filter} filter={filter} disabled={loading || busy} />}
     >
@@ -430,13 +506,26 @@ function Records({ audit }) {
         <div className="mx-5 mb-5 flex flex-wrap items-center gap-x-6 gap-y-2 rounded-lg bg-slate-50 px-4 py-3 text-[13px] text-slate-500">
           <span className="font-medium text-slate-700">筛选合计</span>
           <span>
-            净充值 <strong className="text-emerald-700">{num(s.ledgerStats.credit)}</strong> 点
+            Token <strong className="text-slate-800">{num(s.ledgerStats.tokens)}</strong>
           </span>
           <span>
-            已结算 <strong className="text-slate-800">{num(s.ledgerStats.debit)}</strong> 点
+            估算成本 <strong className="text-slate-800">{num(s.ledgerStats.cost)}</strong> 点
           </span>
-          <span>
-            预占 <strong className="text-amber-800">{num(s.ledgerStats.held)}</strong> 点
+          {commercial && (
+            <>
+              <span>
+                净充值 <strong className="text-emerald-700">{num(s.ledgerStats.credit)}</strong> 点
+              </span>
+              <span>
+                已扣 <strong className="text-slate-800">{num(s.ledgerStats.debit)}</strong> 点
+              </span>
+              <span>
+                预占 <strong className="text-amber-800">{num(s.ledgerStats.held)}</strong> 点
+              </span>
+            </>
+          )}
+          <span className="basis-full text-xs leading-5">
+            Token 和估算成本只累计已结算的调用。成本按调用时的模型点数估算。供应商返回用量后，即使内容被过滤也可能结算。
           </span>
         </div>
       )}
@@ -446,7 +535,7 @@ function Records({ audit }) {
           description={filter ? "请调整关键词、日期或其他筛选条件。" : undefined}
         />
       ) : (
-        <div className="overflow-x-auto" role="region" aria-label={audit ? "操作记录" : "交易明细"} tabIndex={0}>
+        <div className="overflow-x-auto" role="region" aria-label={title} tabIndex={0}>
           {audit ? <Audit rows={rows} /> : <Ledger rows={rows} onReverse={setReversal} disabled={busy || loading} />}
         </div>
       )}
@@ -476,7 +565,7 @@ function Records({ audit }) {
           </Button>
         </div>
       </footer>
-      {reversal && (
+      {commercial && reversal && (
         <Reverse
           row={reversal}
           onClose={() => {
@@ -554,6 +643,16 @@ function Filters({ audit, filter, load, disabled }) {
           </select>
         </Field>
       )}
+      {!audit && (
+        <Field label="调用结果" className="min-w-32 flex-[1_1_8rem]">
+          <select name="outcome" defaultValue={query.get("outcome") || ""}>
+            <option value="">全部结果</option>
+            {s.billingOutcomes.map((value) => (
+              <option key={value}>{value}</option>
+            ))}
+          </select>
+        </Field>
+      )}
       <Field label="开始日期" className="min-w-36 flex-[1_1_9rem]">
         <input type="date" name="from" min="1970-01-02" defaultValue={localDate(query.get("from"))} />
       </Field>
@@ -620,6 +719,8 @@ const tones = { 充值: "green", 冲正: "red", 已结算: "blue", 预占: "ambe
 function Ledger({ rows, onReverse, disabled }) {
   const { s } = useConsole()
   const root = !!s.user.root
+  const reverse = root && s.billingMode === "commercial"
+  const amounts = s.billingMode === "commercial" || rows.some((row) => row.mode === "commercial" || !row.model)
   return (
     <table className="max-sm:block max-sm:min-w-0!">
       <thead className="max-sm:sr-only">
@@ -628,10 +729,12 @@ function Ledger({ rows, onReverse, disabled }) {
           <th>流水号</th>
           <th>账号</th>
           <th>模型</th>
-          <th className="text-right">点数</th>
-          <th className="text-right">Tokens</th>
+          {amounts && <th className="text-right">点数变动</th>}
+          <th className="text-right">估算成本（点）</th>
+          <th className="text-right">Token</th>
           <th>状态</th>
-          {root && <th className="text-right">操作</th>}
+          <th>调用结果</th>
+          {reverse && <th className="text-right">操作</th>}
         </tr>
       </thead>
       <tbody className="max-sm:block">
@@ -668,24 +771,34 @@ function Ledger({ rows, onReverse, disabled }) {
               <div className="sm:max-w-44">
                 <span className="mr-2 text-slate-500 sm:hidden">模型</span>
                 {row.model || "—"}
+                {row.model && <div className="mt-1 text-xs text-slate-500">{modeLabel(row.mode)}</div>}
               </div>
             </td>
+            {amounts && (
+              <td className="font-medium max-sm:col-span-2 sm:text-right sm:whitespace-nowrap">
+                <span className="mr-2 font-normal text-slate-500 sm:hidden">点数变动</span>
+                {row.state === "已释放" ? (
+                  <>
+                    0
+                    {row.amount < 0 && (
+                      <div className="text-xs font-normal text-slate-500">退回 {num(-row.amount)}</div>
+                    )}
+                  </>
+                ) : (
+                  <span className={row.amount > 0 ? "text-emerald-700" : ""}>
+                    {row.amount > 0 && "+"}
+                    {num(row.amount)}
+                  </span>
+                )}
+              </td>
+            )}
             <td className="font-medium sm:text-right sm:whitespace-nowrap">
-              <span className="mr-2 font-normal text-slate-500 sm:hidden">点数</span>
-              {row.state === "已释放" ? (
-                <>
-                  0<div className="text-xs font-normal text-slate-500">退回 {num(-row.amount)}</div>
-                </>
-              ) : (
-                <span className={row.amount > 0 ? "text-emerald-700" : ""}>
-                  {row.amount > 0 && "+"}
-                  {num(row.amount)}
-                </span>
-              )}
+              <span className="mr-2 font-normal text-slate-500 sm:hidden">估算成本（点）</span>
+              {row.model && row.state !== "已释放" ? num(row.cost) : "—"}
             </td>
             <td className="text-right whitespace-nowrap">
-              <span className="mr-2 text-slate-500 sm:hidden">Tokens</span>
-              {num(row.tokens)}
+              <span className="mr-2 text-slate-500 sm:hidden">Token</span>
+              {row.model && row.tokens != null ? num(row.tokens) : "—"}
             </td>
             <td className="max-sm:col-start-2 max-sm:row-start-1 max-sm:text-right">
               <Badge tone={tones[row.state]}>{row.state}</Badge>
@@ -693,7 +806,11 @@ function Ledger({ rows, onReverse, disabled }) {
                 <div className="mt-1 text-xs whitespace-nowrap text-slate-500">已冲正 #{row.reversal}</div>
               )}
             </td>
-            {root &&
+            <td className="max-sm:col-span-2">
+              <span className="mr-2 text-slate-500 sm:hidden">调用结果</span>
+              <Outcome value={row.outcome} />
+            </td>
+            {reverse &&
               (row.state === "充值" && !row.reversal ? (
                 <td className="text-right max-sm:col-span-2">
                   <Button
@@ -764,7 +881,7 @@ function Export({ filter, disabled }) {
     request.current = controller
     setProgress("准备导出")
     try {
-      const csv = ["流水ID,时间(UTC),模型,点数变动,Tokens,状态,对应冲正ID,完成时间(UTC)"]
+      const csv = ["流水ID,时间(UTC),模型,点数变动,Token,状态,对应冲正ID,完成时间(UTC),计费模式,估算成本(点),调用结果"]
       // Fix the upper ID on the first page so later inserts cannot shift the remaining pages.
       let ledgerMaxId
       let total
@@ -780,8 +897,8 @@ function Export({ filter, disabled }) {
         )
           throw Error("账号或权限已变更，请刷新后重新导出")
         total ??= result.ledgerTotal
-        if (!total) return toast("没有可导出的账单")
-        if (!result.ledger.length || result.ledgerTotal !== total) throw Error("账单已变化，请重新导出")
+        if (!total) return toast("没有可导出的记录")
+        if (!result.ledger.length || result.ledgerTotal !== total) throw Error("记录已变化，请重新导出")
         ledgerMaxId ??= result.ledger[0].id
         for (const row of result.ledger) {
           csv.push(
@@ -794,6 +911,9 @@ function Export({ filter, disabled }) {
               row.state,
               row.reversal,
               row.closed ? new Date(row.closed).toISOString() : "",
+              row.model ? modeLabel(row.mode) : "",
+              row.model && row.state !== "已释放" ? row.cost : "",
+              row.outcome,
             ]
               .map(quote)
               .join(","),
@@ -805,10 +925,10 @@ function Export({ filter, disabled }) {
       const file = new Blob(["\uFEFF", csv.join("\r\n")], { type: "text/csv;charset=utf-8" })
       const link = document.createElement("a")
       link.href = URL.createObjectURL(file)
-      link.download = "账单-" + space + "-" + Date.now() + ".csv"
+      link.download = "用量明细-" + space + "-" + Date.now() + ".csv"
       link.click()
       setTimeout(() => URL.revokeObjectURL(link.href), 30000)
-      toast("已导出 " + num(total) + " 条账单")
+      toast("已导出 " + num(total) + " 条记录")
     } catch (error) {
       if (!controller.signal.aborted) toast(error.name === "TimeoutError" ? "导出超时，请重试" : error.message, "error")
     } finally {

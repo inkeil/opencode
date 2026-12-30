@@ -1,6 +1,8 @@
 import { fail, log, rows, run } from "./store"
 import { saveProvider } from "./provider"
 import { match, manual, resolve, type Route } from "./profile"
+import type { BillingMode } from "./billing"
+import { priority } from "./client/model-order"
 
 type Input = Record<string, unknown>
 
@@ -27,24 +29,46 @@ const columns = "m.name,m.provider,m.remote,m.enabled,m.price,p.slot,c.url,mp.pr
 const joins = `from models m join providers p on p.name=m.provider
   left join provider_credentials c on c.name=p.name left join model_profiles mp on mp.model=m.name`
 
+// Rank before projecting member-visible fields. Never expose private routes to aid sorting.
+function ordered<T extends { name: string; remote: string; provider: string; url: string | null }>(entries: T[]) {
+  const groups: [T[], T[]] = [[], []]
+  for (const row of entries) groups[priority([row.name, row.remote, row.provider].join(" "), row.url)].push(row)
+  return groups[0].concat(groups[1])
+}
+
+export async function modelAccess(space: number, root: number) {
+  const entries = await rows<{
+    name: string; remote: string; provider: string; url: string | null
+    price: number; enabled: number; online: number; granted: number | null
+  }>(
+    `select m.name,m.remote,m.provider,c.url,m.price,m.enabled,p.enabled as online,g.space as granted
+     from models m join providers p on m.provider=p.name left join provider_credentials c on c.name=p.name
+     left join grants g on g.space=? and g.model=m.name where ?=1 or g.space is not null order by m.name`,
+    space,
+    root,
+  )
+  return ordered(entries).map(({ name, price, enabled, online, granted }) => ({ name, price, enabled, online, granted }))
+}
+
 export async function catalog() {
   const entries = await rows<RecordRow>(`select ${columns},
     (select count(*) from grants g where g.model=m.name) "grantCount" ${joins} order by m.name`)
-  return entries.map((row) => {
+  return ordered(entries).map((row) => {
     const { name, provider, remote, enabled, price, grantCount } = row
     return { name, provider, remote, enabled, price, grantCount, ...resolve(row) }
   })
 }
 
-export async function workspaceModels(space: number) {
+export async function workspaceModels(space: number, billingMode: BillingMode) {
   const entries = await rows<RecordRow>(
     `select ${columns} ${joins}
     join grants g on g.model=m.name join spaces s on s.id=g.space
-    where g.space=? and s.expires>? and s.status='正常' and m.enabled=1 and p.enabled=1 order by m.name`,
+    where g.space=? and (?=1 or s.expires>?) and s.status='正常' and m.enabled=1 and p.enabled=1 order by m.name`,
     space,
+    +(billingMode === "internal"),
     Date.now(),
   )
-  return entries.map((row) => ({ name: row.name, price: row.price, profile: resolve(row).profile }))
+  return ordered(entries).map((row) => ({ name: row.name, price: row.price, profile: resolve(row).profile }))
 }
 
 async function route(name: unknown) {

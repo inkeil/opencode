@@ -168,11 +168,13 @@ export function open(config: Settings, file = path, create = true) {
         else if (!(await rows("select 1 from users where root=1 limit 1")).length) throw Error("迁移库不可用")
       }
       for (const statement of schema(pg)) await run(statement)
-      if (!pg)
-        for (const [table, col, type] of legacyColumns) {
-          if (!(await rows("select 1 from pragma_table_info(?) where name=?", table, col)).length)
-            await run("alter table " + table + " add column " + col + " " + type)
+      for (const [table, col, type] of legacyColumns) {
+        if (pg) {
+          await run("alter table " + table + " add column if not exists " + col + " " + type.replace("integer", "bigint"))
+        } else if (!(await rows("select 1 from pragma_table_info(?) where name=?", table, col)).length) {
+          await run("alter table " + table + " add column " + col + " " + type)
         }
+      }
     })
   }
   async function close() {

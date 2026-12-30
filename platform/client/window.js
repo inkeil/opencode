@@ -36,24 +36,28 @@ function render(view) {
     ...data.spaces.map((s) => new Option(s.name + " · " + s.role, s.id, false, s.id === data.active?.id)),
   )
   const info = data.info
+  const internal = data.billingMode === "internal"
+  byId("mode").textContent = internal ? "内部使用" : "商业计费"
   byId("details").hidden = !info
   byId("notice").textContent = !info
     ? "尚未加入工作区，请联系管理员。"
-    : info.expires <= Date.now()
+    : !internal && info.expires <= Date.now()
       ? "套餐已过期或未开通，请联系管理员。"
       : !data.model
         ? "暂无授权模型，请联系管理员。"
         : ""
   if (!info) return
-  byId("balance").textContent = info.balance.toLocaleString()
+  byId("primary").textContent = internal ? "个人本月预估成本 · 点" : "可用余额 · 点"
+  byId("balance").textContent = (internal ? info.cost : info.balance)?.toLocaleString() ?? "—"
   byId("budget").textContent = "本月工作区 " + info.spent + " / " + (info.budget || "不限") + " 点"
-  byId("plan").textContent = (info.plan || "未开通") + " · 已用次数"
-  byId("quota").textContent = info.used + " / " + info.quota
-  byId("expiry").textContent = info.expires ? new Date(info.expires).toLocaleString("zh-CN") + " 到期" : ""
+  byId("plan").textContent = internal ? "个人本月调用次数" : (info.plan || "未开通") + " · 已用次数"
+  byId("quota").textContent = internal ? (info.calls?.toLocaleString() ?? "—") : info.used + " / " + info.quota
+  byId("expiry").textContent = internal ? "UTC 自然月" : info.expires ? new Date(info.expires).toLocaleString("zh-CN") + " 到期" : ""
   byId("mine").textContent = info.mine + " / " + (info.personal || "不限")
-  byId("tokens").textContent = info.tokens.toLocaleString() + " tokens · UTC 自然月"
+  byId("tokens").textContent = info.tokens.toLocaleString() + " Token" +
+    (!internal && info.cost != null ? " · 预估成本 " + info.cost.toLocaleString() + " 点" : "")
   byId("model").replaceChildren(
-    ...data.models.map((m) => new Option(m.name + "　" + m.price + " 点 / 次", m.name, false, m.name === data.model)),
+    ...data.models.map((m) => new Option(m.name + (internal ? "　预估 " : "　") + m.price + " 点 / 次", m.name, false, m.name === data.model)),
   )
   byId("native").hidden = !view.native
   byId("directory").textContent = "工作目录　" + view.directory
@@ -119,4 +123,7 @@ byId("model").onchange = (e) => call("select", { model: e.target.value })
 byId("refresh").onclick = () => call("status")
 byId("logout").onclick = () => call("logout")
 byId("native").onclick = () => call("native")
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden && active && !byId("shell").inert && !byId("task").elements.text.value) call("status")
+})
 call("status")

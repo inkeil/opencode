@@ -1,5 +1,6 @@
 import { fail, hash, log, month, rows, run, secret, transaction } from "./store"
 import { workspaceModels } from "./catalog"
+import { billingSettings } from "./billing"
 import { clientSkills } from "./skills"
 
 export function deviceAction(req: Request, action: string, data: Record<string, unknown>) {
@@ -48,16 +49,18 @@ export function deviceAction(req: Request, action: string, data: Record<string, 
       if (!active || !data.space) fail(403, "请先加入并选择工作区")
       return json(await clientSkills(action, data))
     }
-    if (action === "模型目录") {
-      return json({ models: active ? await workspaceModels(active.id) : [] })
-    }
-    if (action === "状态") {
-      if (!active) return json({ ...account, spaces, models: [] })
+    if (action === "模型目录" || action === "状态") {
+      const { mode: billingMode } = await billingSettings()
+      const models = active ? await workspaceModels(active.id, billingMode) : []
+      if (action === "模型目录") return json({ models, billingMode })
+      if (!active) return json({ ...account, spaces, models, billingMode })
       const info = (
         await rows(
           `select s.balance,s.plan,s.expires,s.quota,s.used,s.budget,m.budget personal,
- cast(coalesce(-sum(l.amount),0) as bigint) spent,
- cast(coalesce(-sum(case when l.email=m.email then l.amount end),0) as bigint) mine,
+ cast(coalesce(sum(coalesce(l.cost,-l.amount)),0) as bigint) spent,
+ cast(coalesce(sum(case when l.email=m.email then coalesce(l.cost,-l.amount) end),0) as bigint) mine,
+ cast(coalesce(sum(case when l.email=m.email and l.state='已结算' then coalesce(l.cost,-l.amount) end),0) as bigint) cost,
+ count(case when l.email=m.email and l.state='已结算' then 1 end) calls,
  cast(coalesce(sum(case when l.email=m.email then l.tokens end),0) as bigint) tokens
  from spaces s join members m on m.space=s.id left join ledger l on l.space=s.id and l.time>=? and l.state in ('预占','已结算')
  where s.id=? and m.email=?
@@ -67,8 +70,7 @@ export function deviceAction(req: Request, action: string, data: Record<string, 
           account.email,
         )
       )[0]
-      const models = await workspaceModels(active.id)
-      return json({ ...account, spaces, active, info, models })
+      return json({ ...account, spaces, active, info, models, billingMode })
     }
     if (action !== "连接" || !active || !data.space) fail(400, "请选择工作区")
     const pass = "pc_" + secret()

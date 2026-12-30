@@ -99,7 +99,7 @@ module.exports = plugin.defineWindow((ctx) => {
     ]
   }
 
-  function usage(info) {
+  function usage(info, internal) {
     const line = (name, value) =>
       ui.row({ w: "full", align: "center", gap: 8 }, [
         note(name),
@@ -109,19 +109,27 @@ module.exports = plugin.defineWindow((ctx) => {
     const budget = (spent, limit) =>
       limit ? "剩余 " + i18n.Number(Math.max(0, limit - spent)) + " / " + i18n.Number(limit) + " 点"
         : "已用 " + i18n.Number(spent) + " 点 · 不限额"
-    const plan = info.plan || "未开通套餐"
-    const remaining = Math.max(0, info.quota - info.used)
-    return ui.col({ w: "full", pad: 14, radius: 8, fill: "bg-weak", gap: 9 }, [
+    const lines = [
       ui.row({ w: "full", align: "center", gap: 10 }, [
-        ui.text(plan, { weight: "semibold", grow: 1, shrink: true, truncate: true, minW: 0 }),
-        ui.text("余额 " + i18n.Number(info.balance) + " 点", { weight: "semibold", tabular: true }),
+        ui.text(internal ? "内部使用" : "商业计费 · " + (info.plan || "未开通套餐"),
+          { weight: "semibold", grow: 1, shrink: true, truncate: true, minW: 0 }),
+        ui.text(internal ? "UTC 自然月" : "余额 " + i18n.Number(info.balance) + " 点", { weight: "semibold", tabular: true }),
       ]),
-      line(info.expires ? i18n.Date(info.expires, "monthDayYear") + " 到期" : "套餐余量",
+    ]
+    if (!internal) {
+      const remaining = Math.max(0, info.quota - info.used)
+      lines.push(line(info.expires ? i18n.Date(info.expires, "monthDayYear") + " 到期" : "套餐余量",
         "剩余 " + i18n.Number(remaining) + " / " + i18n.Number(info.quota) + " 次"),
-      ui.progressBar({ label: "套餐剩余次数", w: "full", height: 4, value: remaining, max: Math.max(1, info.quota) }),
+        ui.progressBar({ label: "套餐剩余次数", w: "full", height: 4, value: remaining, max: Math.max(1, info.quota) }))
+    }
+    const calls = info.calls == null ? "" : i18n.Number(info.calls) + " 次调用 · "
+    lines.push(line("个人本月用量", calls + i18n.Number(info.tokens) + " Token"))
+    if (info.cost != null) lines.push(line("个人本月预估成本", i18n.Number(info.cost) + " 点"))
+    lines.push(
       line("工作区月预算", budget(info.spent, info.budget)),
       line("个人月预算", budget(info.mine, info.personal)),
-    ])
+    )
+    return ui.col({ w: "full", pad: 14, radius: 8, fill: "bg-weak", gap: 9 }, lines)
   }
 
   function workspace(data, busy) {
@@ -141,6 +149,7 @@ module.exports = plugin.defineWindow((ctx) => {
     const active = data.active
     const model = data.model
     const info = data.info
+    const internal = data.billingMode === "internal"
     const items = [
       ui.text(data.email, { size: 13, color: "text-muted", truncate: true, w: "full" }),
       select("space", "工作区", active ? String(active.id) : "",
@@ -149,7 +158,7 @@ module.exports = plugin.defineWindow((ctx) => {
     ]
     if (active) {
       items.push(select("model", "模型", model || "",
-        data.models.map((m) => ({ value: m.name, label: m.name + " · " + m.price + " 点 / 次" })),
+        data.models.map((m) => ({ value: m.name, label: m.name + (internal ? " · 预估 " : " · ") + m.price + " 点 / 次" })),
         "暂无授权模型", (name) => request({ action: "select", space: active.id, model: name })))
       const profile = data.models.find((m) => m.name === model)?.profile
       if (profile) {
@@ -160,12 +169,12 @@ module.exports = plugin.defineWindow((ctx) => {
         items.push(note(details.join(" · ")))
       }
     }
-    if (info) items.push(usage(info))
-    const expired = info && info.expires <= system.Now()
+    if (info) items.push(usage(info, internal))
+    const expired = !internal && info && info.expires <= system.Now()
     if (state.error) items.push(warning(state.error))
     else if (!active) items.push(note("请联系管理员将你加入工作区。"))
     else if (expired) items.push(warning("套餐未开通或已过期，请联系管理员。"))
-    else if (!model) items.push(note("请联系管理员为当前工作区授权模型。"))
+    else if (!model) items.push(note(internal ? "可在「个人模型」接入自己的模型，也可以联系管理员分配工作区模型。" : "请联系管理员为当前工作区授权模型。"))
     const switched = !active || active.id !== state.initial.space || model !== state.initial.model
     items.push(note("模型列表和能力会在任务空闲时自动同步。切换工作区或默认模型会重启窗口，请先保存工作。"))
     const actions = [
@@ -182,9 +191,9 @@ module.exports = plugin.defineWindow((ctx) => {
         key: "enter",
         text: "切换并重启",
         variant: "contrast",
-        disabled: busy || !active || !model || !info || expired,
+        disabled: busy || !active || (!internal && !model) || !info || expired,
         loading: state.pending === "enter",
-        onPress: () => request({ action: "enter", email: data.email, space: active.id, model }),
+        onPress: () => request({ action: "enter", email: data.email, space: active.id, model: model || "" }),
       }))
     }
     items.push(ui.row({ w: "full", align: "center", gap: 8 }, actions))
@@ -197,6 +206,7 @@ module.exports = plugin.defineWindow((ctx) => {
     size: "normal",
     radius: 12,
     render: () => {
+      changed.Version()
       policyChanged.Version()
       const busy = !!state.pending
       const header = [
@@ -218,12 +228,22 @@ module.exports = plugin.defineWindow((ctx) => {
       ])
     },
   })
+  let accountView = 0
   function openAccount() {
     dialog.Open("account")
+    const view = ++accountView
+    // Poll only while this panel is visible. Opening or refreshing always fetches current server policy.
+    async function refresh() {
+      if (view !== accountView || state.leaving || !dialog.IsOpen("account")) return
+      if (state.data && !state.error && !skills.pending) await request({ action: "status" })
+      task.delay(15, refresh)
+    }
+    task.delay(15, refresh)
     return request({ action: "status" })
   }
 
   const layout = ctx.GetService("Layout")
+  require("./personal.js")(ctx, call)
   const skillPage = ctx.id + ".skill-center"
   const skills = { list: [], filter: "all", pending: "startup", error: "", notice: "", detail: null, content: "", removing: false }
   const query = ctx.CreateEditor("")
@@ -474,7 +494,7 @@ module.exports = plugin.defineWindow((ctx) => {
   ctx.AddCommand({
     id: "account",
     title: "工作区与用量",
-    description: "切换工作区与模型、查看余额和套餐用量、退出登录",
+    description: "切换工作区与模型、查看使用模式和本月用量、退出登录",
     order: 561,
     slash: { name: "prism" },
     run: openAccount,

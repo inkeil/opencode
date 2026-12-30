@@ -5,7 +5,7 @@ use crate::{
     managed::{self, Installer, Theme},
     session::{Sessions, millis},
     shell::{self, Shell},
-    ui::{Action, View},
+    ui::{Action, View, entry_model},
     updates::{Effect, Updates},
 };
 use serde_json::{Value, json};
@@ -417,9 +417,9 @@ impl App {
             .view
             .session
             .as_ref()
-            .is_some_and(|s| s["info"].is_object() && s["model"].is_null())
+            .is_some_and(|s| s["info"].is_object() && entry_model(s).is_none())
         {
-            self.feedback("暂无可用模型，请检查套餐有效期和工作区授权。", true);
+            self.feedback("暂无可用模型，请联系管理员检查工作区授权后刷新。", true);
         }
         Ok(())
     }
@@ -532,13 +532,18 @@ impl App {
                 json!({"action":"select","space":space,"model":model}),
                 "正在加载工作区和模型…",
             )?,
+            Action::Refresh if self.view.session.is_some() => {
+                self.send(json!({"action":"status"}), "正在刷新模型与用量…")?
+            }
             Action::Enter => {
                 if let Some(s) = &self.view.session
-                    && s["model"].is_string()
-                    && s["active"]["id"].is_number()
+                    && let Some(model) = entry_model(s)
                 {
                     let display = self.workspace_display();
-                    self.send(json!({"action":"enter","email":s["email"],"space":s["active"]["id"],"model":s["model"],"display":display}),"正在进入工作区…")?
+                    self.send(
+                        json!({"action":"enter","email":s["email"],"space":s["active"]["id"],"model":model,"display":display}),
+                        "正在进入工作区…",
+                    )?
                 }
             }
             Action::Logout => self.send(json!({"action":"logout"}), "正在退出…")?,

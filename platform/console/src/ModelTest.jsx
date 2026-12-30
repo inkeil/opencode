@@ -40,7 +40,7 @@ export function ModelTest({ row, onClose }) {
     <Modal title="测试模型能力" description={row.name + " · " + row.provider + " / " + row.remote} onClose={onClose}>
       <div className="space-y-4">
         <Notice tone="amber">
-          每次测试会向已保存的上游发送一条样例，供应商可能收费。测试不扣工作区点数，也不会更改模型设置。
+          每次测试会向已保存的上游发送一条样例，供应商可能收费。测试不计入工作区用量，也不会更改模型设置。
         </Notice>
         <div role="group" aria-label="选择测试项目" className="grid grid-cols-2 gap-2 sm:grid-cols-3">
           {Object.entries(tests).map(([key, item]) => (

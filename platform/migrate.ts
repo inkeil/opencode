@@ -53,6 +53,7 @@ const keys: Record<Table, string> = {
   model_profiles: "model",
   grants: "space,model",
   plans: "name",
+  billing_settings: "slot",
   ledger: "id",
   audit: "id",
 }
@@ -151,7 +152,7 @@ export async function transfer(source: Backend, target: Backend, backup: boolean
         if (backup && ["sessions", "device_sessions", "device_refreshes", "cas_sessions", "client_passes"].includes(table))
           continue
         phase = "表 " + table + " 结构或数据校验失败，请核对版本、权限和空间"
-        const fields = await columns(target, table)
+        let fields = await columns(target, table)
         const origin = await columns(source, table)
         // Older source databases may predate model profiles, external sign-in or device sessions.
         if (
@@ -167,10 +168,14 @@ export async function transfer(source: Backend, target: Backend, backup: boolean
             "client_releases",
             "client_builds",
             "client_build_logs",
+            "billing_settings",
           ].includes(table) &&
           !origin.length
         )
           continue
+        // A read-only pre-mode source can be backed up or migrated before its first upgraded startup.
+        if (table === "ledger" && !origin.includes("mode"))
+          fields = fields.filter((field) => !["mode", "cost", "outcome"].includes(field))
         if (!fields.length || origin.length !== fields.length || !fields.every((k) => origin.includes(k))) throw Error()
         const input = await scan(source, table, fields, target)
         const output = await scan(target, table, fields)

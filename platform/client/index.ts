@@ -1,41 +1,30 @@
-import { ClientError, current, login, logout, origin, summary, type Summary } from "./account"
+import { ClientError, current, login, logout, origin, requireModel, summary, type Summary } from "./account"
 import { authorize } from "./oauth"
 import { connect } from "./opencode"
 
 function display(data: Summary) {
-  console.log(data.email, "·", origin)
+  const internal = data.billingMode === "internal"
+  console.log(data.email, "·", origin, "·", internal ? "内部使用" : "商业计费")
   for (const space of data.spaces)
     console.log(space.id === data.active?.id ? "●" : "○", space.id, space.name, space.role)
   const x = data.info
   if (!x) return console.log("暂未加入工作区")
+  if (!internal)
+    console.log(
+      "余额", x.balance, "点 ·", x.plan || "未开通",
+      x.expires ? new Date(x.expires).toLocaleString("zh-CN") + " 到期" : "",
+      x.expires <= Date.now() ? "（不可用）" : "",
+      "· 套餐次数", x.used, "/", x.quota,
+    )
+  console.log("工作区月预算", x.spent, "/", x.budget || "不限", "点 · 个人月预算", x.mine, "/", x.personal || "不限", "点")
   console.log(
-    "余额",
-    x.balance,
-    "点 ·",
-    x.plan || "未开通",
-    x.expires ? new Date(x.expires).toLocaleString("zh-CN") + " 到期" : "",
-    x.expires <= Date.now() ? "（不可用）" : "",
-  )
-  console.log(
-    "套餐次数",
-    x.used,
-    "/",
-    x.quota,
-    "· 工作区月用量",
-    x.spent,
-    "/",
-    x.budget || "不限",
-    "· 个人月用量",
-    x.mine,
-    "/",
-    x.personal || "不限",
-    "点 ·",
-    x.tokens,
-    "tokens",
+    "个人本月", x.tokens, "Token",
+    x.calls === undefined ? "" : `· ${x.calls} 次调用`,
+    x.cost === undefined ? "" : `· 预估成本 ${x.cost} 点`,
   )
   console.log(
     "可用模型",
-    data.models.map((x) => (data.model === x.name ? "*" : "") + x.name + " (" + x.price + " 点/次)").join("  ") || "无",
+    data.models.map((m) => `${data.model === m.name ? "*" : ""}${m.name} (${internal ? "预估 " : ""}${m.price} 点/次)`).join("  ") || "无",
   )
 }
 async function main() {
@@ -63,8 +52,10 @@ async function main() {
   if (command === "tui" || (command === "run" && args.length)) {
     const account = current()
     const data = await summary(account)
-    if (account.space !== data.active?.id || account.model !== data.model)
+    if (account.space !== data.active?.id || account.model !== data.model) {
+      requireModel(data)
       throw new ClientError("授权已变化，请先运行 status 确认工作区和模型")
+    }
     const service = await connect(account, data)
     try {
       process.exitCode = await service.interactive(command === "run" ? args : [])

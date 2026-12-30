@@ -14,6 +14,7 @@ import {
   Check,
 } from "lucide-react"
 import { useConsole } from "./context"
+import { modeLabel, Outcome } from "./Billing"
 import { Panel, Button, Badge, Tabs, Empty, num, date, Field, Modal } from "./ui"
 
 function Start() {
@@ -63,7 +64,9 @@ function Start() {
       <Panel title="配置指南" description="工作区创建后，按以下步骤开通模型访问。">
         {[
           [DatabaseZap, "接入模型", "保存供应商连接，拉取模型列表或手动录入。", "供应商与模型"],
-          [Layers3, "配置套餐和余额", "创建套餐并为工作区开通订阅、充值点数。", "套餐与充值"],
+          s.billingMode === "commercial"
+            ? [Layers3, "配置套餐和余额", "创建套餐并为工作区开通订阅、充值点数。", "计费模式"]
+            : [Layers3, "内部使用", "为工作区授权模型后即可使用。如需切换全局模式，可在计费模式中设置。", "计费模式"],
           [Users, "添加团队账号", "新建成员账号后，在成员管理中分配角色。", "工作区与账号"],
         ].map(([Icon, k, desc, tab]) => (
           <button
@@ -106,7 +109,7 @@ function Trend() {
   const { s } = useConsole()
   const [unit, set] = useState("调用次数")
   const [hover, focus] = useState(null)
-  const field = unit === "调用次数" ? "calls" : "points"
+  const field = unit === "调用次数" ? "calls" : unit === "Token" ? "tokens" : "points"
   const days = Array.from({ length: 7 }, (_, i) => {
     const t = (s.since || Date.now() - 6 * 86400000) + i * 86400000
     const label = new Date(t).toISOString().slice(5, 10).replace("-", "/")
@@ -124,13 +127,13 @@ function Trend() {
   )
   const total = days.reduce((n, d) => n + d.value, 0)
   return (
-    <Panel title="近 7 天用量" actions={<Tabs items={["调用次数", "消耗点数"]} value={unit} onChange={set} />}>
+    <Panel title="近 7 天用量" actions={<Tabs items={["调用次数", "Token", "估算成本"]} value={unit} onChange={set} />}>
       <div className="px-5 pb-4">
         <div className="flex flex-wrap justify-between gap-2 text-xs text-slate-500">
           <span>{s.manager ? "全工作区" : "我的调用"} · 已结算 · UTC</span>
           <span className="font-medium text-accent-text">
             {hover === null ? "累计" : days[hover].label} {num(hover === null ? total : days[hover].value)}{" "}
-            {field === "calls" ? "次" : "点"}
+            {field === "calls" ? "次" : field === "tokens" ? "Token" : "点"}
           </span>
         </div>
         <div className="mt-3 flex gap-2 pb-1">
@@ -215,46 +218,75 @@ export default function Overview() {
   const a = s.info
   if (!a) return <Start />
   const root = !!s.user.root
+  const commercial = s.billingMode === "commercial"
   const models = s.models.filter((x) => x.granted && x.enabled && x.online)
   const ok = a.expires > Date.now()
   const mine = s.budgets.find((x) => x.email === s.user.email)
   const personal = mine?.budget ? mine.budget - mine.spent : Infinity
   const workspace = a.budget ? a.budget - s.spent : Infinity
   const min = Math.min(...models.map((x) => x.price))
-  const setup = root && !a.used && !a.expires && !a.plan
+  const setup = root && (commercial ? !a.used && !a.expires && !a.plan : !models.length)
   const steps = [
     ["录入模型", "供应商与模型", s.models.length > 0],
     ["授权工作区", "模型访问", models.length > 0],
-    ["开通套餐", "套餐与充值", ok],
-    ["充值点数", "套餐与充值", a.balance > 0 && (!models.length || a.balance >= min)],
   ]
+  if (commercial)
+    steps.push(
+      ["开通套餐", "计费模式", ok],
+      ["充值点数", "计费模式", a.balance > 0 && (!models.length || a.balance >= min)],
+    )
   const issue = [
     [!s.models.length && root, "接入第一个模型", "供应商与模型", "先保存供应商连接，再导入或手动录入模型。"],
     [!models.length, "没有可用的授权模型", "模型访问", "检查工作区授权，以及供应商和模型的启用状态。"],
-    [!ok, a.plan ? "套餐已到期" : "尚未开通套餐", "套餐与充值", "开通有效套餐后才能发起模型调用。"],
-    [a.used >= a.quota, "套餐次数已用完", "套餐与充值", "请为工作区续订或更换套餐。"],
-    [a.balance < min, "工作区余额不足", "套餐与充值", "可用点数不足以支付一次调用。"],
+    [commercial && !ok, a.plan ? "套餐已到期" : "尚未开通套餐", "计费模式", "开通有效套餐后才能发起模型调用。"],
+    [commercial && a.used >= a.quota, "套餐次数已用完", "计费模式", "请为工作区续订或更换套餐。"],
+    [commercial && a.balance < min, "工作区余额不足", "计费模式", "可用点数不足以支付一次调用。"],
     [Math.min(personal, workspace) < min, "月预算剩余不足", "用量预算", "可调整预算或等待下月重置。"],
   ].find((row) => row[0])
+  const scope = s.manager ? "全工作区" : "我的调用"
+  const budget = ["本月预算", a.budget ? num(a.budget) + " 点" : "不限"]
+  const details = commercial
+    ? [["到期时间", date(a.expires)], ["剩余次数", num(a.quota - a.used) + " 次"], budget]
+    : [budget, ["预算剩余", a.budget ? num(Math.max(0, workspace)) + " 点" : "不限"], ["下次重置", date(s.reset)]]
   const metrics = [
-    [
-      Wallet,
-      "可用余额",
-      num(a.balance),
-      "点",
-      "本月消耗 " + num(s.spent) + " 点（含预占）",
-      "bg-accent-soft text-accent-text",
-      "账单流水",
-    ],
-    [
-      Activity,
-      "套餐已用",
-      num(a.used),
-      " / " + num(a.quota) + " 次",
-      <progress key="usage" aria-label="套餐用量" value={a.used} max={a.quota || 1} />,
-      "bg-blue-50 text-blue-600",
-      "用量预算",
-    ],
+    commercial
+      ? [
+          Wallet,
+          "可用余额",
+          num(a.balance),
+          "点",
+          "本月消耗 " + num(s.spent) + " 点（含预占）",
+          "bg-accent-soft text-accent-text",
+          "用量明细",
+        ]
+      : [
+          Wallet,
+          "累计估算成本",
+          num(s.ledgerStats.cost),
+          "点",
+          scope + " · 按模型点数估算",
+          "bg-accent-soft text-accent-text",
+          "用量明细",
+        ],
+    commercial
+      ? [
+          Activity,
+          "套餐已用",
+          num(a.used),
+          " / " + num(a.quota) + " 次",
+          <progress key="usage" aria-label="套餐用量" value={a.used} max={a.quota || 1} />,
+          "bg-blue-50 text-blue-600",
+          "用量预算",
+        ]
+      : [
+          Activity,
+          "累计 Token",
+          num(s.ledgerStats.tokens),
+          "",
+          scope + " · 已结算",
+          "bg-blue-50 text-blue-600",
+          "用量明细",
+        ],
     [
       Box,
       "已授权并启用",
@@ -280,9 +312,13 @@ export default function Overview() {
         <Panel
           title="开通模型服务"
           description="完成以下配置后，工作区成员即可使用客户端发起对话。"
-          actions={<Badge tone="green">{steps.filter((x) => x[2]).length} / 4 已完成</Badge>}
+          actions={
+            <Badge tone="green">
+              {steps.filter((x) => x[2]).length} / {steps.length} 已完成
+            </Badge>
+          }
         >
-          <div className="grid grid-cols-2 gap-2 px-5 pb-5 lg:grid-cols-4">
+          <div className={"grid grid-cols-2 gap-2 px-5 pb-5" + (commercial ? " lg:grid-cols-4" : "")}>
             {steps.map(([label, link, done], i) => (
               <button
                 key={label}
@@ -341,33 +377,37 @@ export default function Overview() {
       <div className="grid gap-5 xl:grid-cols-[minmax(0,1.8fr)_minmax(320px,1fr)]">
         <Trend />
         <Panel
-          title="工作区订阅"
-          actions={<Badge tone={ok ? "green" : "amber"}>{ok ? "生效中" : a.plan ? "已过期" : "未开通"}</Badge>}
+          title={commercial ? "工作区订阅" : "工作区月预算"}
+          actions={
+            commercial && <Badge tone={ok ? "green" : "amber"}>{ok ? "生效中" : a.plan ? "已过期" : "未开通"}</Badge>
+          }
         >
           <div className="px-5 pb-5">
-            <div className="text-xl font-semibold wrap-anywhere">{a.plan || "暂无套餐"}</div>
+            <div className="text-xl font-semibold wrap-anywhere">
+              {commercial ? a.plan || "暂无套餐" : num(s.spent) + " 点（含预占）"}
+            </div>
             <div className="my-4 space-y-3 text-[13px]">
-              {[
-                ["到期时间", date(a.expires)],
-                ["剩余次数", num(a.quota - a.used) + " 次"],
-                ["本月预算", a.budget ? num(a.budget) + " 点" : "不限"],
-              ].map(([k, v]) => (
+              {details.map(([k, v]) => (
                 <div key={k} className="flex justify-between">
                   <span className="text-slate-500">{k}</span>
                   <span>{v}</span>
                 </div>
               ))}
             </div>
-            <Button variant="secondary" className="w-full" onClick={() => go(root ? "套餐与充值" : "用量预算")}>
-              {root ? "管理套餐与充值" : "查看用量预算"} <ChevronRight size={14} />
+            <Button
+              variant="secondary"
+              className="w-full"
+              onClick={() => go(root && commercial ? "计费模式" : "用量预算")}
+            >
+              {root && commercial ? "管理套餐与充值" : "查看用量预算"} <ChevronRight size={14} />
             </Button>
           </div>
         </Panel>
       </div>
       <Panel
-        title="最近流水"
+        title="最近用量"
         actions={
-          <Button variant="link" onClick={() => go("账单流水")}>
+          <Button variant="link" onClick={() => go("用量明细")}>
             查看全部 <ArrowRight size={14} />
           </Button>
         }
@@ -377,7 +417,7 @@ export default function Overview() {
             <table className="activity-table">
               <thead>
                 <tr>
-                  {["时间", "账号", "模型 / 业务", "点数变动", "状态"].map((k) => (
+                  {["时间", "账号", "模型 / 业务", "用量 / 点数", "状态与结果"].map((k) => (
                     <th key={k}>{k}</th>
                   ))}
                 </tr>
@@ -387,16 +427,29 @@ export default function Overview() {
                   <tr key={x.id}>
                     <td>{date(x.time)}</td>
                     <td>{x.email}</td>
-                    <td>{x.model || x.state}</td>
-                    <td className={x.amount > 0 ? "font-medium text-emerald-700" : ""}>
-                      {x.state === "已释放" ? "0" : (x.amount > 0 ? "+" : "") + num(x.amount)}
+                    <td>
+                      {x.model || x.state}
+                      {x.model && x.mode !== s.billingMode && (
+                        <div className="text-xs text-slate-500">{modeLabel(x.mode)}</div>
+                      )}
                     </td>
                     <td>
-                      <Badge
-                        tone={x.state === "预占" ? "amber" : ["充值", "已结算"].includes(x.state) ? "green" : "gray"}
-                      >
-                        {x.state}
-                      </Badge>
+                      {x.model && x.tokens != null && <div>{num(x.tokens)} Token</div>}
+                      {x.mode === "internal" ? (
+                        <span className="text-xs text-slate-500">
+                          {x.state === "已释放" ? "已释放" : "估算 " + num(x.cost) + " 点"}
+                        </span>
+                      ) : (
+                        <span className={x.amount > 0 ? "font-medium text-emerald-700" : ""}>
+                          {x.state === "已释放" ? "0" : (x.amount > 0 ? "+" : "") + num(x.amount)} 点
+                        </span>
+                      )}
+                    </td>
+                    <td>
+                      <div className="flex flex-wrap gap-1 max-sm:flex-col max-sm:items-end">
+                        <Badge tone={x.state === "预占" ? "amber" : "gray"}>{x.state}</Badge>
+                        {x.outcome && <Outcome value={x.outcome} />}
+                      </div>
                     </td>
                   </tr>
                 ))}
@@ -404,7 +457,12 @@ export default function Overview() {
             </table>
           </div>
         ) : (
-          <Empty title="还没有流水" description="充值、调用和冲正记录将显示在这里。" />
+          <Empty
+            title="暂无记录"
+            description={
+              commercial ? "充值、调用和冲正记录将显示在这里。" : "发起模型调用后，Token 用量和估算成本将显示在这里。"
+            }
+          />
         )}
       </Panel>
     </div>

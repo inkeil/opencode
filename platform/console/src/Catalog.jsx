@@ -173,7 +173,7 @@ function ModelEditor({ row, provider, remote = "", onClose, onSaved }) {
               />
             </Field>
             <div className="grid grid-cols-2 gap-3">
-              <Field label="点数 / 次">
+              <Field label="点数 / 次" hint="用于估算成本和计算预算，商业模式还会按此单价计费。">
                 <PriceInput name="price" defaultValue={row?.price ?? 1} />
               </Field>
               <StateSelect row={row} />

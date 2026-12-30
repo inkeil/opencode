@@ -185,6 +185,9 @@ for (const file of [
   "account.ts",
   "oauth.ts",
   "opencode.ts",
+  "model-response.ts",
+  "model-order.ts",
+  "personal.ts",
   "variants/index.js",
   "office/index.js",
   "skills.ts",
@@ -193,6 +196,7 @@ for (const file of [
   "native/layout.ts",
   "native/rune/init.js",
   "native/rune/layout.js",
+  "native/rune/personal.js",
   "native/rune/plugin.toml",
 ])
   await include(platform, "client/" + file, "platform")

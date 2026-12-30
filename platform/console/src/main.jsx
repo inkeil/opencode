@@ -32,14 +32,14 @@ import Skills from "./Skills"
 import { ConsoleContext, request, useConsole } from "./context"
 import Authorize from "./Authorize"
 import { loginResult } from "./QuickLogin"
-import { Modal, Button } from "./ui"
+import { Modal, Button, Badge } from "./ui"
 import { Login, Settings, Keys } from "./Account"
 import Overview from "./Overview"
 import Catalog from "./Catalog"
 import Models from "./Models"
 import Directory from "./Directory"
 import Members from "./Members"
-import Billing from "./Billing"
+import Billing, { modeLabel } from "./Billing"
 import "./main.css"
 
 const pages = {
@@ -47,12 +47,12 @@ const pages = {
   模型访问: ["models", Boxes, Models],
   "API 密钥": ["keys", KeyRound, Keys],
   用量预算: ["usage", WalletCards, Members],
-  账单流水: ["ledger", ReceiptText, Billing],
+  用量明细: ["ledger", ReceiptText, Billing],
   成员管理: ["members", Users, Members],
   审计日志: ["audit", FileClock, Billing],
   工作区与账号: ["directory", Building2, Directory],
   供应商与模型: ["providers", DatabaseZap, Catalog],
-  套餐与充值: ["plans", Layers3, Billing],
+  计费模式: ["plans", Layers3, Billing],
   客户端管理: ["clients", MonitorCog, ClientManagement],
   技能中心: ["skills", BookOpen, Skills],
   个人设置: ["settings", Settings2, Settings],
@@ -65,12 +65,12 @@ function routeSpace() {
 }
 function groups(s) {
   const items = s.active
-    ? [home, "模型访问", "API 密钥", "用量预算", "账单流水", ...(s.manager ? ["成员管理", "审计日志"] : [])]
+    ? [home, "模型访问", "API 密钥", "用量预算", "用量明细", ...(s.manager ? ["成员管理", "审计日志"] : [])]
     : [home, ...(s.user.root ? ["审计日志"] : [])]
   return [
     { label: "工作区", items: items },
     ...(s.user.root
-      ? [{ label: "平台管理", items: ["工作区与账号", "供应商与模型", "套餐与充值", "客户端管理", "技能中心"] }]
+      ? [{ label: "平台管理", items: ["工作区与账号", "供应商与模型", "计费模式", "客户端管理", "技能中心"] }]
       : []),
   ]
 }
@@ -217,9 +217,19 @@ function Shell({ logout, loading }) {
       </header>
       <main className="mx-auto max-w-[1512px] px-4 pt-6 pb-12 sm:px-7 lg:px-9 lg:pt-7">
         <Announcement />
-        <h1 className="mb-5 text-[24px] leading-tight font-semibold tracking-tight">
-          {tab === home && space ? "工作区概览" : tab}
-        </h1>
+        <div className="mb-5 flex flex-wrap items-center justify-between gap-2">
+          <h1 className="text-[24px] leading-tight font-semibold tracking-tight">
+            {tab === home && space ? "工作区概览" : tab}
+          </h1>
+          {tab === home &&
+            (s.user.root ? (
+              <Button variant="secondary" size="sm" onClick={() => go("计费模式")}>
+                {modeLabel(s.billingMode)} · 计费模式 <ChevronRight size={14} />
+              </Button>
+            ) : (
+              <Badge tone="blue">{modeLabel(s.billingMode)}</Badge>
+            ))}
+        </div>
         <Page key={[tab, space, s.user.email, role].join(":")} />
         <Credits className="mt-8 justify-center text-slate-500" />
       </main>
@@ -346,7 +356,7 @@ function App({ result }) {
     } catch (error) {
       if (action === "登录") setLoginError(error.message)
       else toast(error.message, "error")
-      if (error.status === 403) await read()
+      if (error.status === 403 || (error.status === 409 && action === "设置计费模式")) await read()
       return null
     } finally {
       setBusy(false)

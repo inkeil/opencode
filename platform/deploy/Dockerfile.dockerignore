@@ -1,4 +1,4 @@
-# Build context is platform/. Nothing else, including the client or local data, can enter the image.
+# Build context is platform/. Only the two shared model modules are needed from client/.
 **
 !database.ts
 !schema.ts
@@ -19,6 +19,8 @@
 !directory.ts
 !billing.ts
 !gateway.ts
+!client/model-response.ts
+!client/model-order.ts
 !device.ts
 !skills.ts
 !web/app.js

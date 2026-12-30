@@ -51,6 +51,12 @@ Prism 的浏览器授权逻辑位于 `platform/`。服务端 `oauth.ts` 处理�
 2. 先升级[平台服务](README.md#登录与授权)，再升级[客户端](client/README.md)。验证浏览器拒绝、取消、超时后可以重试，授权成功才显示工作区，退出后可以切换账号。对启用的快捷登录方式，检查已有绑定能登录、未绑定账号得到提示。
 3. 核对上游 `--server`、`--plugin-dir` 及 Rune 插件接口。进入工作区后查看 `/prism`，确认同一平台、账号、工作区的升级前对话仍可见，其他账号或工作区不能从当前窗口访问。按[安装与验收说明](client/native/windows/WINDOWS.md#安装与验收)复测安装包。
 
+## 复核模型选择与错误处理
+
+- 对照上游 `packages/core/src/models-dev/snapshot.txt` 核实站点 ID、接口地址和协议。桌面排序与中文检索由 `client/native/windows/locales/providers.ts` 在构建副本上应用。保留收藏、最近使用、明确选择和搜索结果。网关及个人模型预设共用 `client/model-order.ts`。
+- 复测 `/prism-models` 的列表、手填、移除与账号隔离。客户端只向模型服务进程开放 `prism` 和 `prism-personal` 两个本机通道。两者使用不同的临时凭据，个人密钥不进入项目、进程参数或网关数据库。核对 Windows 和 Docker 的打包清单是否一致。
+- 检查上游 Chat Completions 解析器和错误重试判定。用临时服务模拟输出中断、限流和内容过滤，核对主请求次数、标题请求、已显示文本和结算状态。出现部分输出后不能因为错误码变化重放请求。客户端中文提示由 `locales/model-errors.rs` 应用于对话、重试和通知，需要重建工作区模板。
+
 ## Codex Cloud 只能读取自己的 fork 时
 
 先在 GitHub 的 `inkeil/opencode` 仓库切换到 `dev`，用 **Sync fork → Update branch** 快进同步。若提示分叉或丢弃提交，停止操作并检查差异。

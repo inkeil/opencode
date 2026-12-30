@@ -21,13 +21,14 @@ function DirectoryList({ workspace, records }) {
   const [draft, setDraft] = useState(null)
   const label = workspace ? "工作区" : "账号"
   const Icon = workspace ? Building2 : Users
+  const commercial = s.billingMode === "commercial"
   const term = query.trim().toLowerCase()
   const rows = records.filter((item) => {
     if (status ? status !== item.status : item.status === "已删除") return false
     return (workspace ? item.name + " #" + item.id : item.email).toLowerCase().includes(term)
   })
   const titles = workspace
-    ? ["工作区", "成员", "套餐", "余额（点）", "状态", "操作"]
+    ? ["工作区", "成员", ...(commercial ? ["套餐", "余额（点）"] : []), "状态", "操作"]
     : ["邮箱", "权限", "关联工作区", "有效密钥", "状态", "操作"]
 
   function clear() {
@@ -42,12 +43,12 @@ function DirectoryList({ workspace, records }) {
     const scope = workspace
       ? "该工作区有 " +
         num(item.members) +
-        " 名成员，余额 " +
-        num(item.balance) +
-        " 点。所有客户端与该工作区的连接将断开。"
+        " 名成员" +
+        (commercial ? "，余额 " + num(item.balance) + " 点" : "") +
+        "。所有客户端与该工作区的连接将断开。"
       : "该账号关联 " + num(item.memberships) + " 个工作区，将在所有设备上退出登录。"
     const keys = item.activeKeys ? "将永久撤销 " + num(item.activeKeys) + " 个 API 密钥。" : ""
-    const note = verb === "删除" ? "成员关系和账单将保留，可在「已删除」列表中恢复。" : "可随时恢复使用。"
+    const note = verb === "删除" ? "成员关系和用量记录将保留，可在「已删除」列表中恢复。" : "可随时恢复使用。"
     const body = restore
       ? "恢复后将立即启用，保留原有成员关系。已撤销的 API 密钥不会恢复。"
       : scope + keys + "\n" + note
@@ -198,26 +199,30 @@ function DirectoryList({ workspace, records }) {
                         <span className="text-slate-500 sm:hidden">成员　</span>
                         {num(item.members)}
                       </td>
-                      <td>
-                        <span className="text-slate-500 sm:hidden">套餐　</span>
-                        {item.plan || "未开通"}
-                        {item.plan && item.expires > 0 && (
-                          <div
-                            className={
-                              "mt-0.5 text-xs whitespace-nowrap " +
-                              (item.expires <= Date.now() ? "text-amber-700" : "text-slate-500")
-                            }
-                          >
-                            {new Date(item.expires).toLocaleDateString("zh-CN")}{" "}
-                            {item.expires <= Date.now() ? "已到期" : "到期"}
-                          </div>
-                        )}
-                      </td>
-                      <td>
-                        <span className="text-slate-500 sm:hidden">余额　</span>
-                        {num(item.balance)}
-                        <span className="sm:hidden"> 点</span>
-                      </td>
+                      {commercial && (
+                        <>
+                          <td>
+                            <span className="text-slate-500 sm:hidden">套餐　</span>
+                            {item.plan || "未开通"}
+                            {item.plan && item.expires > 0 && (
+                              <div
+                                className={
+                                  "mt-0.5 text-xs whitespace-nowrap " +
+                                  (item.expires <= Date.now() ? "text-amber-700" : "text-slate-500")
+                                }
+                              >
+                                {new Date(item.expires).toLocaleDateString("zh-CN")}{" "}
+                                {item.expires <= Date.now() ? "已到期" : "到期"}
+                              </div>
+                            )}
+                          </td>
+                          <td>
+                            <span className="text-slate-500 sm:hidden">余额　</span>
+                            {num(item.balance)}
+                            <span className="sm:hidden"> 点</span>
+                          </td>
+                        </>
+                      )}
                     </>
                   ) : (
                     <>
@@ -283,7 +288,7 @@ function DirectoryForm({ item, workspace, records, clear, close }) {
   const description = workspace
     ? creating
       ? "创建后将切换到新工作区，可在成员管理中添加已有账号。"
-      : "修改名称不会影响成员、余额和历史账单。"
+      : "修改名称不会影响成员和历史用量记录。"
     : creating
       ? "请在创建后将账号加入工作区，并提醒用户首次登录后修改密码。"
       : item.email + " 将在所有设备上退出登录。现有 API 密钥不受影响。"

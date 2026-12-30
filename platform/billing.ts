@@ -1,4 +1,4 @@
-import { dialect, fail, log, rows, run } from "./store"
+import { dialect, fail, log, outcomes, rows, run } from "./store"
 
 const size = 50
 const day = 86400000
@@ -6,6 +6,32 @@ const states = ["充值", "冲正", "已结算", "预占", "已释放"]
 const position = dialect === "postgres" ? "strpos" : "instr"
 type Plan = { name: string; days: number; quota: number }
 type Subscription = { plan: string | null; expires: number; quota: number; used: number }
+export type BillingMode = "internal" | "commercial"
+
+export async function billingSettings() {
+  const [setting] = await rows<{ mode: BillingMode; revision: string }>(
+    "select mode,revision from billing_settings where slot='platform'",
+  )
+  return setting ?? { mode: "internal" as const, revision: "0" }
+}
+
+// Both the revision check and the audit event run inside the console write transaction.
+export async function changeBillingMode(data: Record<string, unknown>, email: string) {
+  const mode = data.mode
+  if (mode !== "internal" && mode !== "commercial") fail(400, "请选择内部使用或商业计费")
+  const current = await billingSettings()
+  if (data.revision !== current.revision) fail(409, "计费模式已变更，请刷新后重试")
+  if (current.mode === mode) return { billingMode: mode, billingRevision: current.revision }
+  const revision = crypto.randomUUID()
+  await run(
+    `insert into billing_settings(slot,mode,revision) values('platform',?,?)
+     on conflict(slot) do update set mode=excluded.mode,revision=excluded.revision`,
+    mode,
+    revision,
+  )
+  await log(0, email, "设置计费模式", mode === "internal" ? "商业计费 → 内部使用" : "内部使用 → 商业计费")
+  return { billingMode: mode, billingRevision: revision }
+}
 
 function text(value: unknown, label: string) {
   if (typeof value !== "string" || !value.trim() || value.length > 100 || /[\x00-\x1f]/.test(value))
@@ -29,6 +55,7 @@ export async function billingAction(
 ): Promise<object | undefined> {
   const catalog = action === "保存套餐" || action === "删除套餐"
   if (!catalog && !["开通套餐", "续订套餐", "终止套餐", "手动充值", "冲正充值"].includes(action)) return
+  if ((await billingSettings()).mode === "internal") fail(409, "内部使用模式已停用套餐和充值操作")
   if (!catalog && !space) fail(400, "请先选择工作区")
   const now = Date.now()
   async function done(target: string) {
@@ -152,6 +179,7 @@ export async function billingView(
   space: number,
   manager: boolean,
 ) {
+  const settings = await billingSettings()
   const page = data.page ? count(data.page, 1000000) : 1
   const offset = (page - 1) * size
   const raw = typeof data.filter === "string" ? data.filter : ""
@@ -180,6 +208,12 @@ export async function billingView(
     ledger.push("state=?")
     params.push(state)
   }
+  const outcome = filters?.get("outcome")
+  if (outcome) {
+    if (!outcomes.some((value) => value === outcome)) fail(400, "调用结果无效")
+    ledger.push("outcome=?")
+    params.push(outcome)
+  }
   // Keep later pages of an export at the same upper id even if new requests arrive.
   if (data.ledgerMaxId !== undefined) {
     ledger.push("id<=?")
@@ -187,10 +221,12 @@ export async function billingView(
   }
   const where = " from ledger where " + ledger.join(" and ")
   const stats = (
-    await rows<{ total: number; credit: number; debit: number; held: number }>(
+    await rows<{ total: number; credit: number; debit: number; held: number; tokens: number; cost: number }>(
       `select count(*) total,
      cast(coalesce(sum(case when state in ('充值','冲正') then amount else 0 end),0) as bigint) credit,
      cast(coalesce(sum(case when state='已结算' then -amount else 0 end),0) as bigint) debit,
+     cast(coalesce(sum(case when state='已结算' then tokens else 0 end),0) as bigint) tokens,
+     cast(coalesce(sum(case when state='已结算' then coalesce(cost,-amount) else 0 end),0) as bigint) cost,
      cast(coalesce(sum(case when state='预占' then -amount else 0 end),0) as bigint) held` + where,
       ...params,
     )
@@ -206,11 +242,15 @@ export async function billingView(
   const events = " from audit where " + audit.join(" and ")
   const since = Math.floor(Date.now() / day) * day - 6 * day
   return {
+    billingMode: settings.mode,
+    billingRevision: settings.revision,
+    billingOutcomes: outcomes,
     ...(space && data.overview === "1"
       ? {
           since,
           trend: await rows(
-            `select time/86400000 as bucket, count(*) as calls, cast(sum(-amount) as bigint) as points
+            `select time/86400000 as bucket, count(*) as calls, cast(sum(coalesce(cost,-amount)) as bigint) as points,
+             cast(coalesce(sum(tokens),0) as bigint) as tokens
              from ledger where space=? and (?=1 or email=?) and state='已结算' and time>=?
              group by time/86400000 order by bucket`,
             space, +manager, user.email, since,
@@ -221,7 +261,8 @@ export async function billingView(
     ledgerTotal: stats.total,
     ledgerStats: stats,
     ledger: await rows(
-      `select id,space,email,ref,model,amount,state,tokens,time,closed,case when ?=1 then route end route,
+      `select id,space,email,ref,model,amount,state,tokens,time,closed,mode,outcome,
+       case when state in ('已结算','预占') then coalesce(cost,-amount) else 0 end cost,case when ?=1 then route end route,
        case when state='充值' then (select c.id from ledger c where c.space=ledger.space and c.ref='C-'||ledger.id) end reversal` +
         where +
         " order by id desc limit ? offset ?",

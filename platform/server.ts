@@ -1,9 +1,9 @@
 import { dialect, transaction, rows, run, month, hash, secret, fail, log } from "./store"
 import { discover, providers } from "./provider"
-import { catalogAction, catalog, matchModels } from "./catalog"
+import { catalogAction, catalog, matchModels, modelAccess } from "./catalog"
 import { testModel } from "./model-test"
 import { directory, directoryAction } from "./directory"
-import { billingAction, billingView } from "./billing"
+import { billingAction, billingView, changeBillingMode } from "./billing"
 import { gateway } from "./gateway"
 import { deviceAction } from "./device"
 import { initializeSkills, skillAction } from "./skills"
@@ -192,6 +192,10 @@ async function consoleApi(req: Request, ip: string, client = false) {
     const root = () => {
       if (!user.root) fail(403, "需要平台管理员权限")
     }
+    if (action === "设置计费模式") {
+      root()
+      return reply(await changeBillingMode(data, email))
+    }
     if (["技能管理", "读取技能", "保存技能", "发布技能", "下架技能"].includes(action)) {
       root()
       return reply(await skillAction(action, data, email))
@@ -204,7 +208,7 @@ async function consoleApi(req: Request, ip: string, client = false) {
         manager,
         info: (await rows("select * from spaces where id=?", space))[0],
         budgets: await rows(
-          `select m.email,m.budget,cast(coalesce(-sum(l.amount),0) as bigint) spent from members m left join ledger l on l.space=m.space and m.email=l.email and l.state in ('预占','已结算') and l.time>=? where m.space=? and (?=1 or m.email=?) group by m.email,m.budget`,
+          `select m.email,m.budget,cast(coalesce(sum(coalesce(l.cost,-l.amount)),0) as bigint) spent from members m left join ledger l on l.space=m.space and m.email=l.email and l.state in ('预占','已结算') and l.time>=? where m.space=? and (?=1 or m.email=?) group by m.email,m.budget`,
           month(),
           space,
           +manager,
@@ -212,7 +216,7 @@ async function consoleApi(req: Request, ip: string, client = false) {
         ),
         spent: (
           await rows(
-            "select cast(coalesce(-sum(amount),0) as bigint) spent from ledger where space=? and state in ('预占','已结算') and time>=?",
+            "select cast(coalesce(sum(coalesce(cost,-amount)),0) as bigint) spent from ledger where space=? and state in ('预占','已结算') and time>=?",
             space,
             month(),
           )
@@ -227,11 +231,7 @@ async function consoleApi(req: Request, ip: string, client = false) {
           +manager,
           email,
         ),
-        models: await rows(
-          `select m.name,m.price,m.enabled,p.enabled as online,g.space as granted from models m join providers p on m.provider=p.name left join grants g on g.space=? and g.model=m.name where ?=1 or g.space is not null`,
-          space,
-          user.root,
-        ),
+        models: await modelAccess(space, user.root),
         sessions: await sessions(email, sid),
         ...(await billingView(data, user, space, manager)),
         ...(user.root

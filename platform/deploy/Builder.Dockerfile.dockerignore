@@ -7,6 +7,10 @@
 !platform/client/oauth.ts
 !platform/client/opencode.ts
 !platform/client/skills.ts
+!platform/client/personal.ts
+!platform/client/model-response.ts
+!platform/client/model-order.ts
+!platform/client/native/rune/personal.js
 !platform/client/coding/index.js
 !platform/client/office/index.js
 !platform/client/variants/index.js

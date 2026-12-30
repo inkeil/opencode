@@ -1,6 +1,16 @@
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
+/// An empty selection requests a workspace with no shared model. Older gateways
+/// must still supply an authorized model before the client can enter.
+pub fn entry_model(session: &serde_json::Value) -> Option<&str> {
+    if !session["info"].is_object() || !session["active"]["id"].is_i64() {
+        return None;
+    }
+    let model = session["model"].as_str().unwrap_or_default();
+    (session["billingMode"] == "internal" || !model.is_empty()).then_some(model)
+}
+
 /// Only presentation data crosses into the window. Credentials, authorization links
 /// and signed installer metadata remain with the controller.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -45,6 +55,7 @@ pub enum Action {
     Copy,
     Cancel,
     Select { space: i64, model: String },
+    Refresh,
     Enter,
     Logout,
     Check(String),

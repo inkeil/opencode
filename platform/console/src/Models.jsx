@@ -26,7 +26,10 @@ export default function Models() {
   async function change(model) {
     const verb = model.granted ? "取消授权" : "授权"
     const scope = "工作区「" + s.active.name + "」的所有成员"
-    const cost = "每次调用消耗 " + num(model.price) + " 点，并计入工作区套餐次数。"
+    const cost =
+      s.billingMode === "commercial"
+        ? "每次调用消耗 " + num(model.price) + " 点，并计入工作区套餐次数。"
+        : "每次调用的估算成本为 " + num(model.price) + " 点，计入工作区和成员月预算。"
     const warning = status(model) === "启用" ? "" : "当前" + status(model) + "，恢复启用后才能调用。"
     const ok = await confirm({
       title: verb + " · " + model.name,
@@ -92,7 +95,7 @@ export default function Models() {
             <thead className="max-sm:sr-only">
               <tr>
                 <th>模型别名</th>
-                <th>点数 / 次</th>
+                <th>{s.billingMode === "commercial" ? "点数 / 次" : "估算成本（点 / 次）"}</th>
                 <th>连接状态</th>
                 <th>工作区权限</th>
                 {admin && <th className="text-right">操作</th>}

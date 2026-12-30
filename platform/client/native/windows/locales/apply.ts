@@ -9,6 +9,8 @@ import plugins from "./plugins.json"
 import status from "./plugin-status.json"
 import { about } from "../workspace/about"
 import { themes } from "../workspace/themes"
+import { modelErrors } from "./model-errors"
+import { providers } from "./providers"
 
 const { values, positionals } = parseArgs({
   options: { check: { type: "boolean" } },
@@ -125,6 +127,8 @@ ${cases(status.descriptions)}
   console.warn("桌面插件设置页已变化，跳过插件状态和内置插件说明翻译。")
 }
 
+await modelErrors(desktop, values.check)
+await providers(desktop, values.check)
 await themes(desktop, values.check)
 await about(desktop, values.check)
 if (!values.check) {

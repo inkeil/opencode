@@ -2,6 +2,7 @@ import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto"
 import { existsSync, readFileSync, writeFileSync } from "node:fs"
 import { isIPv4 } from "node:net"
 import { dialect, fail, rows, run } from "./store"
+import { priority } from "./client/model-order"
 
 type Input = Record<string, unknown>
 type Provider = { name: string; slot: string; enabled: number; url: string | null }
@@ -216,7 +217,7 @@ async function catalog(response: Response, key: string) {
     if (ids.size > 2000) fail(502, "模型超过 2000 个，请手动填写模型 ID")
   }
   if (body.data.length && !ids.size) fail(502, "供应商没有返回有效的模型 ID")
-  return [...ids].sort()
+  return [...ids].sort((a, b) => priority(a) - priority(b) || a.localeCompare(b))
 }
 
 export async function discover(input: Input, signal: AbortSignal) {

@@ -71,7 +71,11 @@ create table if not exists grants(space integer references spaces,model text ref
 create index if not exists models_provider on models(provider);
 create index if not exists grants_model on grants(model);
 create table if not exists plans(name text primary key,days integer,quota integer);
-create table if not exists ledger(id integer primary key,space integer references spaces,email text,ref text,route text,model text,amount integer,state text,tokens integer,closed integer,time integer,unique(space,ref));
+create table if not exists billing_settings(
+ slot text primary key check(slot='platform'), mode text not null check(mode in ('internal','commercial')), revision text not null
+);
+create table if not exists ledger(id integer primary key,space integer references spaces,email text,ref text,route text,model text,amount integer,state text,tokens integer,closed integer,time integer,
+ mode text not null default 'commercial',cost integer,outcome text,unique(space,ref));
 create index if not exists charges on ledger(space,state,time);
 create table if not exists audit(id integer primary key,space integer,email text,action text,target text,time integer);
 create index if not exists events on audit(space,id);
@@ -100,6 +104,7 @@ export const tables = [
   "model_profiles",
   "grants",
   "plans",
+  "billing_settings",
   "ledger",
   "audit",
 ] as const
@@ -108,6 +113,9 @@ export const legacyColumns = [
   ["users", "status", "text not null default '正常'"],
   ["spaces", "status", "text not null default '正常'"],
   ["keys", "hidden", "integer not null default 0"],
+  ["ledger", "mode", "text not null default 'commercial'"],
+  ["ledger", "cost", "integer"],
+  ["ledger", "outcome", "text"],
 ] as const
 
 export function schema(postgres: boolean) {
