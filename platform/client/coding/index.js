@@ -5,19 +5,24 @@ import { fileURLToPath } from "node:url"
 
 const binary = fileURLToPath(new URL("../../../runtime/ast-grep.exe", import.meta.url))
 const text = (description) => ({ type: "string", description, minLength: 1, maxLength: 4096 })
-const pattern = text("ast-grep 语法模式，例如 console.log($$$ARGS) 或 $OBJ.fetch($URL)")
+const pattern = text("ast-grep 语法模式，例如 fn($$$ARGS) 或 $OBJ.fetch($URL)。$A 匹配单个节点，$$$ARGS 匹配任意数量的参数")
+const guidance = [
+  "代码结构查找和批量重构优先使用可用的 ast-grep 工具。已知语言和目标路径时，第一次工具调用就用对应的结构工具，跳过预先列目录、读全文或文本搜索。路径不明时可先用 glob 定位。",
+  "找调用、声明等语法模式先用 ast_search，组合条件用 ast_scan。替换模式明确时直接用 ast_rewrite 预览，例如 fn($$$ARGS) → next($$$ARGS)。传项目相对路径，.ts 用 typescript，.tsx 用 tsx。",
+  "按需读取命中位置的上下文，截断时缩小范围。预览不写文件，核实导入和同名符号后才可按任务和权限编辑。普通文本、日志、注释用 grep。语言不支持、工具不可用或模式无法定位时可换其他工具。",
+].join("\n")
 const search = {
   ast_search: {
-    description: "用 ast-grep 搜索语法结构，返回匹配代码、项目内路径、行列。适合定位调用、声明和语法模式。",
+    description: "查找调用、声明和语法模式的首选工具。可直接传入已知文件路径，无需先读取文件。返回代码、相对路径和行列。普通文本搜索用 grep。",
     fields: { pattern },
   },
   ast_scan: {
-    description: "用 ast-grep 检查一条结构规则。rule 为 JSON 字符串，仅填写规则本身，例如 {\"kind\":\"call_expression\"}。",
+    description: "按节点类型、包含关系等组合条件搜索代码。简单模式优先用 ast_search。rule 为 JSON 字符串，例如 {\"kind\":\"call_expression\"}。",
     fields: { rule: text("ast-grep rule 对象的 JSON，可组合 kind、pattern、inside、has、all、any、not") },
   },
   ast_rewrite: {
-    description: "预览 ast-grep 结构化替换，返回原文和替换结果，不写文件。实际修改须按现有权限使用 edit 或 apply_patch。",
-    fields: { pattern, replacement: { ...text("替换模板，可引用匹配变量"), minLength: 0 } },
+    description: "迁移 API 或批量重构时首选的只读预览。直接在指定路径匹配并返回每处的行列、原文和替换结果，无需先读取文件。实际修改须按现有权限使用编辑工具。",
+    fields: { pattern, replacement: { ...text("替换模板，复用模式中的变量，例如 next($$$ARGS)"), minLength: 0 } },
   },
 }
 
@@ -110,7 +115,8 @@ export default {
         editor.add({
           name,
           description: spec.description,
-          options: { permission: "grep" },
+          // Keep structural search alongside grep in the model's native tool list.
+          options: { permission: "grep", codemode: false },
           input: {
             type: "object",
             additionalProperties: false,
@@ -137,10 +143,22 @@ export default {
         })
       }
     })
+    await ctx.agent.transform((editor) => {
+      for (const id of ["build", "plan", "general", "explore"]) {
+        if (!editor.get(id)) continue
+        editor.update(id, (agent) => {
+          const current = agent.instructions
+          const selected = typeof current === "string" ? current : current?.selected
+          const instructions = [selected, guidance].filter(Boolean).join("\n\n")
+          // Preserve plan's read-only instructions and its separate exit message.
+          agent.instructions = current && typeof current === "object" ? { ...current, selected: instructions } : instructions
+        })
+      }
+    })
     await ctx.skill.transform((editor) => {
       if (!editor.get("prism-ast-grep")) editor.add({
         id: "prism-ast-grep", name: "prism-ast-grep", path: "skill://prism-ast-grep", autoinvoke: true,
-        description: "按语法结构查找代码、扫描规则、预览批量重构时使用本机 ast-grep。",
+        description: "代码调用与声明查找、组合规则扫描、批量重构预览的 ast-grep 模式示例和验证步骤。",
         content: [
           "结构匹配用 ast_search，普通文本仍用 grep。先选择源文件语言和最小相对目录。TypeScript 和 TSX 分开查询。",
           '例如 lang=typescript、pattern=oldApi($$$ARGS)，$A 匹配一个节点，$$$ARGS 匹配多个参数。相同变量代表相同节点。',
