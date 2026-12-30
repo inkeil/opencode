@@ -63,7 +63,8 @@ async function fill(name: string, path: string, order: string[], translations: C
   for (const [id, text] of Object.entries(client)) {
     if (!id.startsWith(prefix)) continue
     const key = id.slice(prefix.length)
-    if (!current[key]?.includes("OpenCode") || typeof en[key] !== "string") continue
+    const models = output === layer && key === "settings.models.description"
+    if ((!models && !current[key]?.includes("OpenCode")) || typeof en[key] !== "string") continue
     if (!text.trim() || placeholders(en[key]) !== placeholders(text)) {
       throw Error("客户端译文为空或占位符与原文不一致，请检查 " + name + "/" + key)
     }

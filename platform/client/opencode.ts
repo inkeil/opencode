@@ -93,11 +93,36 @@ export async function connect(account: Account, data: Summary, desktop?: { home:
   const root = join(desktop?.home ?? join(homedir(), ".prism"), "profiles", profile)
   mkdirSync(root, { recursive: true, mode: 0o700 })
   const skills = desktop ? skillCenter(root, active.space) : undefined
-  const directory = () => request<Pick<Summary, "models" | "billingMode">>("模型目录", { space: active.space }, account)
+  // The settings page follows the workspace poll even when the catalog is
+  // unchanged or a running turn prevents rewriting it. Never authorize a call
+  // from this snapshot: discovery, saving and relay still check the gateway.
+  let workspace = data.active
+  let usage = data.info
+  let refreshed = Date.now()
+  let internal: boolean | undefined = data.billingMode === "internal"
+  let policyVersion = 0
+  async function directory(latest?: Summary, withUsage = false) {
+    const revision = ++policyVersion
+    const result = latest ?? await request<Pick<Summary, "models" | "billingMode" | "active" | "info">>(
+      withUsage ? "状态" : "模型目录", { space: active.space }, account,
+    ).catch((err) => err.status === 401 || err.status === 403
+      ? { models: [], billingMode: undefined, active: undefined, info: undefined }
+      : undefined)
+    if (closed || origin !== endpoint) return
+    // A slower check must not restore an older policy after a mode switch.
+    if (revision !== policyVersion) return internal === (result?.billingMode === "internal") ? result : undefined
+    internal = result && result.billingMode === "internal"
+    if (result && "active" in result) {
+      workspace = result.active
+      usage = result.info
+      refreshed = Date.now()
+    }
+    return result
+  }
   const own = desktop ? personalModels(root, profile, async () => {
-    if (origin !== endpoint) return false
-    const latest = await directory().catch(() => undefined)
-    return latest?.billingMode === "internal" && origin === endpoint
+    if (closed || origin !== endpoint) return false
+    const latest = await directory()
+    return latest && latest.billingMode === "internal" && internal === true && !closed && origin === endpoint
   }) : undefined
   const base: Record<string, string | undefined> = {
     ...process.env,
@@ -230,11 +255,8 @@ export async function connect(account: Account, data: Summary, desktop?: { home:
     async function sync(latest?: Summary) {
       if (closed || origin !== endpoint || (latest && latest.active?.id !== active.space)) return
       const revision = ++version
-      const result =
-        latest ??
-        (await directory().catch((err) =>
-          err.status === 401 || err.status === 403 ? { models: [], billingMode: undefined } : undefined,
-        ))
+      // Substitute a usage summary for one catalog poll per minute on desktop.
+      const result = await directory(latest, !!desktop && (!workspace || Date.now() - refreshed >= 60000))
       if (!result) return
       const next = catalog(result.models, active.model, result.billingMode === "internal" ? own?.list() : undefined)
       if (next === current) return true
@@ -264,10 +286,14 @@ export async function connect(account: Account, data: Summary, desktop?: { home:
       close,
       sync,
       skills,
+      get overview() {
+        if (closed || origin !== endpoint || internal === undefined) return
+        return { name: workspace?.name, internal, calls: usage?.calls, balance: usage?.balance, expires: usage?.expires }
+      },
       personal: own && {
         async handle(input: Record<string, unknown>) {
           const result = await own.handle(input)
-          if ((input.action === "personal-save" || input.action === "personal-remove") && !(await sync().catch(() => false)))
+          if (!("error" in result) && (input.action === "personal-save" || input.action === "personal-remove") && !(await sync().catch(() => false)))
             return { ...result, notice: "模型目录等待同步，当前任务结束、网络恢复后将自动刷新。" }
           return result
         },

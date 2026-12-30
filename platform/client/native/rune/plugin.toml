@@ -1,6 +1,6 @@
 id = "prism"
 name = "工作区与用量"
-version = "1.4.0"
+version = "1.5.0"
 contract = "1.22"
 description = "项目导航与快捷操作、布局偏好、工作区与个人模型、账号和用量、技能中心"
 entry = "init.js"

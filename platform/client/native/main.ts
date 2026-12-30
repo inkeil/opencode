@@ -373,6 +373,8 @@ async function showWorkspace(service: Service) {
         }
         return Response.json({ display: appearance }, { headers: { "Cache-Control": "no-store" } })
       }
+      if (input.action === "workspace-overview")
+        return Response.json(state.next || state.returning ? {} : service.overview ?? {}, { headers: { "Cache-Control": "no-store" } })
       if (!state.next && !state.returning && typeof input.action === "string" && input.action.startsWith("personal-")) {
         if (!service.personal) return result(undefined, "此工作区暂不支持个人模型")
         if (busy && input.action !== "personal-list") return result(undefined, "正在同步，请稍后再试。")
@@ -417,7 +419,9 @@ async function showWorkspace(service: Service) {
     await Bun.write(join(plugin, "init.js"), script.replace("__PRISM_ENDPOINT__", bridge.url.origin + "/account").replace("__PRISM_KEY__", key))
     if (service.env.RUNE_DIRS_ROOT) prepareLayout(service.env.RUNE_DIRS_ROOT)
     app = Bun.spawn([desktop, "--plugin-dir", directory, "--server", service.ready, "--app-id=OpenCode.Prism"], {
-      env: about ? { ...service.env, PRISM_ABOUT: about } : service.env,
+      // Keep the validated gateway label available even if the launcher
+      // cannot create or refresh its optional logo / About snapshot.
+      env: { ...service.env, PRISM_ABOUT: about, PRISM_WORKSPACE_NAME: appearance?.name || "工作区" },
       stdin: "ignore",
       stdout: "ignore",
       stderr: "ignore",

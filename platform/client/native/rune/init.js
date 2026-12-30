@@ -243,7 +243,35 @@ module.exports = plugin.defineWindow((ctx) => {
   }
 
   const layout = ctx.GetService("Layout")
-  require("./personal.js")(ctx, call)
+  const updatePersonal = require("./personal.js")(ctx, call)
+  let overview
+  async function followWorkspace() {
+    if (state.leaving) return
+    try {
+      // One local read serves both the sidebar and the personal settings page.
+      // The bridge owns the gateway poll and keeps the running workspace fixed.
+      const info = await call({ action: "workspace-overview" })
+      if (state.leaving || typeof info.internal !== "boolean") return
+      const mode = info.internal ? "内部使用" : "商业计费"
+      let next = mode
+      if (info.internal && info.calls != null) next += " · 本月 " + i18n.Number(info.calls) + " 次"
+      if (!info.internal && info.balance != null) {
+        if (!info.expires) next += " · 未开通套餐"
+        else if (info.expires <= system.Now()) next += " · 套餐已过期"
+        else next += " · 余额 " + i18n.Number(info.balance) + " 点"
+      }
+      if (!info.name) next = "工作区不可用"
+      if (overview?.detail !== next || overview?.name !== info.name) {
+        overview = { name: info.name, detail: next }
+        changed.Fire()
+      }
+      await updatePersonal(info.internal)
+    } catch {
+      // A transient bridge failure must not clear a draft or sign the user out.
+    } finally {
+      if (!state.leaving) task.delay(2, followWorkspace)
+    }
+  }
   const skillPage = ctx.id + ".skill-center"
   const skills = { list: [], filter: "all", pending: "startup", error: "", notice: "", detail: null, content: "", removing: false }
   const query = ctx.CreateEditor("")
@@ -471,17 +499,6 @@ module.exports = plugin.defineWindow((ctx) => {
       ])
     },
   })
-  ctx.AddSlot({
-    id: "skill-center",
-    at: "sidebar.footer",
-    order: -1,
-    render: () => ui.row({
-      key: "skills", role: "button", label: "技能中心", help: "管理本机工作区技能  /prism-skills",
-      selected: app.Route().settingsPage === skillPage,
-      w: "full", align: "center", gap: 8, px: 8, py: 6, radius: 6, hover: "surface-hover", press: "surface-press",
-      onPress: openSkills,
-    }, [ui.icon("graduation-cap", { size: 16 }), ui.text("技能中心", { size: 13 })]),
-  })
   ctx.AddCommand({
     id: "skill-center",
     title: "技能中心",
@@ -501,7 +518,7 @@ module.exports = plugin.defineWindow((ctx) => {
   })
   require("./layout.js")(ctx, openAccount, () => {
     changed.Version()
-    return state.data?.spaces.find((space) => space.id === state.initial?.space)?.name
+    return overview || { name: state.data?.spaces.find((space) => space.id === state.initial?.space)?.name }
   }, () => {
     policyChanged.Version()
     return policy
@@ -511,6 +528,7 @@ module.exports = plugin.defineWindow((ctx) => {
   task.defer(async () => {
     await request({ action: "status" })
     skills.pending = ""
+    task.defer(followWorkspace)
     return enterSkills(app.Route())
   })
 })

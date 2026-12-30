@@ -64,6 +64,7 @@
   "rune.storage.waiting.title": "正在完成保存",
   "rune.storage.writeFailed.description": "客户端无法保存（{{why}}）。运行期间会保留更改，恢复后会自动保存。",
   "rune.tips.mobile.description": "随时随地用手机访问工作区。",
+  "settings.models.description": "选择对话中显示的模型和生成会话标题的模型。要添加自己的供应商和密钥，请前往「个人模型」。",
   "settings.general.row.colorScheme.description": "选择跟随系统、浅色或深色模式",
   "settings.general.row.keepServiceRunning.description": "退出客户端后保持会话、终端和 MCP 服务器继续运行。关闭此选项后，退出时会停止本机服务（包括 CLI）。",
   "settings.general.row.language.description": "更改客户端的显示语言",

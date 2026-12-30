@@ -3,7 +3,7 @@
 import { join } from "node:path"
 
 // All of these targets live in the disposable Windows workspace. Keep the
-// original geometry, interaction layers and unbranded fallbacks intact.
+// original geometry and leave unbranded builds on their original paths.
 async function identity(desktop: string, check: boolean) {
   const ui = "crates/opencode-ui/src"
   const app = "apps/desktop/src"
@@ -15,11 +15,34 @@ async function identity(desktop: string, check: boolean) {
       'opencode_ui::prism_identity::title().or(option_env!("OPENCODE_RUNE_WINDOW_TITLE")).unwrap_or(fallback)',
     ],
     [
+      app + "/shell/view/regions.rs",
+      "draft::composer_stamp(s, p),",
+      "draft::composer_stamp(s, p),\n        opencode_ui::prism_identity::revision(),",
+    ],
+    [
+      app + "/shell/view/settings_window.rs",
+      String.raw`[t!("sidebar.settings"), " \u{00b7} OpenCode"].concat()`,
+      '[t!("sidebar.settings"), " · ", opencode_ui::prism_identity::title().unwrap_or("OpenCode")].concat()',
+    ],
+    [
+      app + "/session/pages/mod.rs",
+      "OpenCode isn't answering. Still trying.",
+      "The workspace isn't responding. Still trying.",
+    ],
+    [
+      app + "/session/pages/shown.rs",
+      "crate::status_toast::waiting(self, STILL_TRYING)",
+      'crate::status_toast::waiting(self, if opencode_i18n::locale().id() == "zh" { "工作区暂未响应，正在重试。" } else { STILL_TRYING })',
+    ],
+    [
       "features/egg/src/view.rs",
-      "let still = logo_at(k, stem, weak).key",
-      `let still = opencode_ui::prism_identity::mark(p, 234.0 * k, 42.0 * k)
-        .filter(|_| live.is_none_or(|l| l.state == State::Hidden && l.board.is_none()))
-        .unwrap_or_else(|| logo_at(k, stem, weak)).key`,
+      'let still = logo_at(k, stem, weak).key("wordmark").absolute(at[0], at[1]);',
+      `// The upstream hover targets and animation draw the original letters.
+    if let Some(mark) = opencode_ui::prism_identity::mark(p, 234.0 * k, 42.0 * k) {
+        boxed = boxed.child(mark.key("wordmark").absolute(at[0], at[1]));
+        return WordmarkParts { boxed, geo, stage, near: None, grip: None, lifted: false };
+    }
+    let still = logo_at(k, stem, weak).key("wordmark").absolute(at[0], at[1]);`,
     ],
     [
       app + "/shell/view/splash.rs",

@@ -36,7 +36,7 @@ const templates = {
 
 // Extend Rune's own session list and project picker. The host owns drafts,
 // navigation history, key bindings and the project a conversation belongs to.
-module.exports = function layout(ctx, openAccount, workspaceName, policy = () => ({})) {
+module.exports = function layout(ctx, openAccount, workspace, policy = () => ({})) {
   const commands = ctx.GetService("Commands")
   const layout = ctx.GetService("Layout")
   const theme = ctx.GetService("Theme")
@@ -147,7 +147,7 @@ module.exports = function layout(ctx, openAccount, workspaceName, policy = () =>
     id: "workspace",
     at: "sidebar.footer",
     render: () => {
-      const name = workspaceName()
+      const { name, detail } = workspace()
       const account = "工作区与用量"
       const actions = []
       if (prefs.Get().developer) {
@@ -189,7 +189,7 @@ module.exports = function layout(ctx, openAccount, workspaceName, policy = () =>
               key: "account",
               role: "button",
               label: account,
-              help: account + "  /prism",
+              help: (detail ? detail + " · " : "") + account + "  /prism",
               grow: 1,
               shrink: true,
               minW: 0,
@@ -214,7 +214,7 @@ module.exports = function layout(ctx, openAccount, workspaceName, policy = () =>
                   truncate: true,
                   color: "text-strong",
                 }),
-                ui.text(account, { size: 11, color: "text-muted" }),
+                ui.text(detail || account, { size: 11, color: "text-muted", w: "full", truncate: true }),
               ]),
             ],
           ),

@@ -46,6 +46,21 @@ module.exports = (ctx, call) => {
   }
   url.Changed.Connect(edited)
 
+  function applyMode(view, enabled) {
+    if (typeof enabled !== "boolean" || view.enabled === enabled) return
+    view.enabled = enabled
+    view.removing = ""
+    view.error = ""
+    view.notice = ""
+    if (!enabled && view.form) {
+      view.form.choices = []
+      key.SetText("")
+    } else if (enabled && view.form) {
+      view.notice = "已恢复未保存的设置。如需 API 密钥，请重新填写。"
+    }
+    changed.Fire()
+  }
+
   async function request(action, fields = {}) {
     const view = page
     if (!view || view.pending) return
@@ -56,10 +71,9 @@ module.exports = (ctx, call) => {
     try {
       const result = await call({ action, ...fields })
       if (view !== page) return
-      if (result.enabled === false) clearForm()
       if (Array.isArray(result.models)) view.models = result.models
       if (Array.isArray(result.presets)) view.presets = result.presets
-      if (typeof result.enabled === "boolean") view.enabled = result.enabled
+      applyMode(view, result.enabled)
       if (result.error) {
         view.error = result.error
         return
@@ -72,7 +86,7 @@ module.exports = (ctx, call) => {
         clearForm()
         view.removing = ""
         view.notice = action === "personal-save" ? "已保存。回到对话，点击模型选择器切换到个人模型。" : "已从当前工作区移除。"
-      } else if (view.enabled && !view.models.length && view.presets.length) {
+      } else if (view.enabled && !view.form && !view.models.length && view.presets.length) {
         choose(view.presets[0])
       }
       view.notice = [view.notice, result.notice].filter(Boolean).join("\n")
@@ -95,7 +109,7 @@ module.exports = (ctx, call) => {
       return
     }
     if (page) return
-    page = { pending: "", enabled: false, models: [], presets: [], removing: "", form: null }
+    page = { pending: "", enabled: undefined, models: [], presets: [], removing: "", form: null }
     return request("personal-list")
   }
 
@@ -217,10 +231,10 @@ module.exports = (ctx, call) => {
 
   ctx.AddSettingsPage({
     id, title: "个人模型", icon: "cube",
-    description: "个人模型仅关联本机当前账号和工作区。请求和对话上下文直发所选供应商，费用自理，不计入网关统计。",
+    description: "添加或移除自己的供应商和模型。要在对话中显示或隐藏模型，请前往「模型」。个人配置仅关联本机当前账号和工作区。请求和对话上下文直发所选供应商，费用自理，不计入网关统计。",
     renderActions: () => {
       changed.Version()
-      if (!page || page.form) return null
+      if (!page || (page.enabled && page.form)) return null
       return ui.button({
         key: "refresh", text: "刷新", icon: "refresh", variant: "ghost-muted", disabled: !!page.pending,
         loading: page.pending === "personal-list", onPress: () => request("personal-list"),
@@ -230,7 +244,7 @@ module.exports = (ctx, call) => {
       changed.Version()
       if (!page) return note("正在加载个人模型…")
       const busy = !!page.pending
-      if (page.form) return form(busy)
+      if (page.enabled && page.form) return form(busy)
       const items = feedback()
       if (busy && page.pending === "personal-list") items.push(note("正在读取本机配置…"))
       else if (!page.enabled && !page.error) items.push(note("当前网关版本或计费模式未开放个人模型。已保存的记录可在此移除。"))
@@ -244,19 +258,22 @@ module.exports = (ctx, call) => {
       return ui.col({ key: "personal", w: "full", gap: 12 }, [...items, ...page.models.map((item) => row(item, busy))])
     },
   })
-  ctx.AddSlot({
-    id, at: "sidebar.footer", order: -2,
-    render: () => ui.row({
-      key: id, role: "button", label: "个人模型", help: "管理个人模型  /prism-models",
-      selected: current(app.Route()), onPress: open, w: "full", align: "center", gap: 8, px: 8, py: 6, radius: 6,
-      hover: "surface-hover", press: "surface-press",
-    }, [ui.icon("cube", { size: 16 }), ui.text("个人模型", { size: 13 })]),
-  })
   ctx.AddCommand({
     id, title: "个人模型", description: "添加个人供应商、选择模型或移除本机配置",
     order: 563, slash: { name: "prism-models" }, run: open,
   })
   app.RouteChanged.Connect(enter)
   task.defer(() => enter(app.Route()))
-  return open
+  // Follow the footer's local snapshot without reloading the form or touching
+  // an in-flight save. Navigation and explicit actions own their own replies.
+  return (enabled) => {
+    if (!page || page.pending || typeof enabled !== "boolean" || enabled === page.enabled) return
+    // If the initial bridge call failed, retry once on recovery, not every tick.
+    if (!page.presets.length) {
+      page.enabled = enabled
+      return request("personal-list")
+    }
+    applyMode(page, enabled)
+    if (enabled && !page.form && !page.models.length) choose(page.presets[0])
+  }
 }

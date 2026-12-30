@@ -87,14 +87,22 @@ pub fn configured() -> bool {
 struct Cache {
     next: Option<Instant>,
     display: Option<Arc<Display>>,
+    revision: u64,
+}
+
+thread_local! {
+    static CACHE: RefCell<Cache> = RefCell::new(Cache::default());
+}
+
+// Invalidate the cached draft only when the launcher publishes new content.
+pub fn revision() -> u64 {
+    let _ = current();
+    CACHE.with(|cache| cache.borrow().revision)
 }
 
 // The image belongs to the Rune thread. Frames, tabs and the About page on
 // that thread reuse it. Decode again only when the snapshot actually changes.
 pub fn current() -> Option<Arc<Display>> {
-    thread_local! {
-        static CACHE: RefCell<Cache> = RefCell::new(Cache::default());
-    }
     let path = path()?;
     CACHE.with(|cache| {
         let mut cache = cache.borrow_mut();
@@ -107,6 +115,7 @@ pub fn current() -> Option<Arc<Display>> {
                 && let Some(next) = Display::parse(bytes)
             {
                 cache.display = Some(Arc::new(next));
+                cache.revision = cache.revision.wrapping_add(1);
             }
         }
         cache.display.clone()
@@ -117,19 +126,32 @@ pub fn current() -> Option<Arc<Display>> {
 // Keep the product ID, URI scheme and AppUserModelID separate from that label.
 pub fn title() -> Option<&'static str> {
     static TITLE: OnceLock<Option<String>> = OnceLock::new();
-    TITLE.get_or_init(|| current().map(|d| d.name().to_owned())).as_deref()
+    TITLE.get_or_init(|| {
+        current().map(|d| d.name().to_owned()).or_else(|| {
+            std::env::var("PRISM_WORKSPACE_NAME").ok().filter(|name| {
+                !name.trim().is_empty()
+                    && name.encode_utf16().count() <= 36
+                    && !name.chars().any(char::is_control)
+            })
+        })
+    }).as_deref()
 }
 
 pub fn mark(p: &Pal, width: f32, height: f32) -> Option<El> {
-    let display = current()?;
+    let display = current();
     let size = (height * 0.76).clamp(18.0, 72.0);
     let font = (size * 0.58).clamp(14.0, 40.0);
-    let name = display.name().to_owned();
+    let name = match &display {
+        Some(d) => d.name(),
+        None => title()?,
+    }.to_owned();
+    let mut mark = row().size(width, height).center_y().justify_center().gap(size * 0.25)
+        .role("img").label(name.clone());
+    if let Some(d) = display {
+        mark = mark.child(d.badge(p, size));
+    }
     Some(
-        row().size(width, height).center_y().justify_center().gap(size * 0.25)
-            .role("img").label(name.clone())
-            .child(display.badge(p, size))
-            .child(text(name).font(TextStyle::new(font, 650.0)).color(p.text)
-                .shrink().min_w(0.0).truncate()),
+        mark.child(text(name).font(TextStyle::new(font, 650.0)).color(p.text)
+            .shrink().min_w(0.0).truncate()),
     )
 }

@@ -73,7 +73,7 @@ async function discover(url: string, key: string) {
   }
 }
 
-export function personalModels(root: string, profile: string, allowed: () => Promise<boolean>) {
+export function personalModels(root: string, profile: string, allowed: () => Promise<boolean | undefined>) {
   const directory = join(root, "personal")
   const file = (id: string) => join(directory, id + ".json")
   // Bind each credential to both the account profile and the original destination.
@@ -98,6 +98,8 @@ export function personalModels(root: string, profile: string, allowed: () => Pro
     const enabled = await allowed()
     const before = list()
     const result = () => ({ enabled, models: list(), presets })
+    if (enabled === undefined && input.action !== "personal-remove")
+      return { ...result(), error: "暂时无法确认工作区权限，请检查网关连接后重试。" }
     if (input.action === "personal-list") return result()
     if (input.action === "personal-remove") {
       const item = before.find((candidate) => candidate.id === input.id)
@@ -108,7 +110,7 @@ export function personalModels(root: string, profile: string, allowed: () => Pro
       rmSync(file(item.id), { force: true })
       return result()
     }
-    if (!enabled) return { ...result(), error: "当前工作区未开放个人模型，请刷新后重试。" }
+    if (!enabled) return { ...result(), error: "当前工作区未开放个人模型，请确认计费模式和访问权限。" }
     const { url, key } = connection(input)
     if (input.action === "personal-discover") return { ...result(), discovered: await discover(url, key) }
     if (input.action !== "personal-save") throw new ClientError("未知的个人模型操作。")
