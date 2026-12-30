@@ -3,7 +3,7 @@ import { createPrivateKey, createPublicKey } from "node:crypto"
 import { copyFile, mkdir, readdir, readFile, writeFile } from "node:fs/promises"
 import { dirname, join } from "node:path"
 import { parseArgs } from "node:util"
-import { regular, validVersion, validBrand, releaseKey } from "../../../release"
+import { displayVersion, regular, validVersion, validBrand, releaseKey } from "../../../release"
 import { verifyAstGrep } from "./ast-grep"
 
 const { values: args } = parseArgs({
@@ -228,6 +228,7 @@ await execute([
   "-DSTAGE=" + stage,
   "-DOUT=" + setup,
   "-DVERSION=" + version,
+  "-DDISPLAY_VERSION=" + displayVersion(version),
   "-DCHANNEL=" + channel,
   "-DICON=" + icon,
   join(src, "setup.nsi"),

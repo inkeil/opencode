@@ -69,7 +69,10 @@ async function identity(desktop: string, check: boolean) {
     if (source.split(before).length !== 2) throw Error("上游工作区品牌入口已变更，请检查 " + file)
     if (!check) await Bun.write(target, source.replace(before, replacement))
   }
-  if (!check) await Bun.write(join(desktop, ui, "prism_identity.rs"), Bun.file(join(import.meta.dir, "identity.rs")))
+  if (!check) {
+    await Bun.write(join(desktop, ui, "prism_identity.rs"), Bun.file(join(import.meta.dir, "identity.rs")))
+    await Bun.write(join(desktop, ui, "prism_mark.rs"), Bun.file(join(import.meta.dir, "../launcher/src/ui/prism_mark.rs")))
+  }
 }
 
 export async function about(desktop: string, check = false) {

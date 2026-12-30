@@ -24,6 +24,17 @@ export function validVersion(value: unknown): value is string {
   )
 }
 
+// A release's signed version is also its monotonic upgrade key. Never compare
+// or sign this label. Keep the mapping aligned with the offline Rust launcher.
+export function displayVersion(version: string): string {
+  if (!validVersion(version)) return version
+  const [major, minor, patch] = version.split(".").map(Number)
+  if (major === 2 && minor === 6 && patch >= 19) return `1.0.${patch - 19}`
+  if (major === 2 && minor >= 7) return `1.${minor - 6}.${patch}`
+  if (major >= 3) return `${major - 1}.${minor}.${patch}`
+  return version
+}
+
 export function compareVersions(a: string, b: string) {
   const right = b.split(".").map(Number)
   for (const [i, n] of a.split(".").entries()) {

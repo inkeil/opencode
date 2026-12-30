@@ -72,7 +72,7 @@ pub fn run(build: Build, resume: bool) -> io::Result<Option<Installer>> {
                     app.brand(managed::load(&app.build, &app.server), false);
                     app.view.version = format!(
                         "v{} · {}",
-                        app.build.version,
+                        managed::display_version(&app.build.version),
                         if app.build.channel == "beta" {
                             "测试版"
                         } else {
@@ -341,7 +341,7 @@ impl App {
             &self.host.native,
             &self.view.name,
             self.view.icon.as_deref(),
-            &self.build.version,
+            &managed::display_version(&self.build.version),
             tray,
             send,
         )
@@ -522,7 +522,7 @@ impl App {
                         "从 {} 下载 {} v{}（约 {} MB）？\n{}",
                         self.server,
                         self.view.name,
-                        item.version,
+                        managed::display_version(&item.version),
                         item.size.div_ceil(1048576),
                         detail
                     ));

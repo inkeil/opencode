@@ -4,7 +4,7 @@ mod branding;
 mod installer;
 
 pub use branding::{Brand, Config, Theme, is_home, load, locked, preset, refresh};
-pub use installer::{Installer, Release, download, newer, verify};
+pub use installer::{Installer, Release, display_version, download, newer, verify};
 
 use crate::Build;
 use reqwest::{Client, StatusCode, redirect::Policy};

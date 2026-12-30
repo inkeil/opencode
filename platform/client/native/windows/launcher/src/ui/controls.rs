@@ -2,19 +2,13 @@ use opencode_ui::{
     palette::{Pal, kit},
     widgets::{self, BODY, BODY_MED},
 };
-use rune::{Color, El, TextStyle, Tx, col, el, icon, row, text};
+use rune::{Color, El, TextStyle, Tx, col, el, row, text};
 use rune_kit::ButtonVariant;
 
 use super::{Action, State};
 
-// Vector fallback from Prism's original Windows artwork. A managed logo takes precedence.
-static PRISM: rune::Icon = rune::Icon {
-    name: "prism",
-    view: 38.0,
-    body: r##"<path stroke="white" opacity=".26" stroke-width=".7" fill="none" d="M0 19H38M19 0V38M2 8H36M2 30H36M8 2V36M30 2V36M4 4L34 34M34 4L4 34"/>
-    <path fill="#214DB9" fill-rule="evenodd" d="M9 7H29V33H9ZM14 12H24V28H14Z"/>
-    <path fill="white" fill-rule="evenodd" d="M9 6H29V32H9ZM14 11H24V27H14Z"/>"##,
-};
+#[path = "prism_mark.rs"]
+mod prism_mark;
 
 pub fn caption(label: &str, ink: Color) -> El {
     text(label).font(BODY).color(ink).wrap()
@@ -86,29 +80,22 @@ pub fn secondary(p: &Pal, label: &str, action: Action, enabled: bool) -> El {
 }
 
 pub fn header(s: &State, p: &Pal) -> El {
+    let name = s.view.name.trim();
     let logo = match &s.logo {
         Some(img) => el()
             .size(40.0, 40.0)
             .pixels_fit(img.pixels(), rune::SurfaceFit::Fit),
-        None if !s.view.accent.is_empty() && !s.view.name.trim().is_empty() => el()
+        None if !prism_mark::is_default(name) => el()
             .size(40.0, 40.0)
             .radius(10.0)
             .fill(p.q.submit)
             .center()
             .child(
-                text(s.view.name.trim().chars().take(1).collect::<String>())
+                text(name.chars().take(1).collect::<String>())
                     .font(TextStyle::new(21.0, 680.0))
                     .color(p.q.submit_text),
             ),
-        None => el()
-            .size(40.0, 40.0)
-            .radius(10.0)
-            .gradient(
-                rune::color::hex("#62B0FF").unwrap_or(p.accent),
-                rune::color::hex("#2B61F5").unwrap_or(p.accent),
-            )
-            .center()
-            .child(icon(&PRISM, 40.0).color(Color::WHITE)),
+        None => prism_mark::mark(40.0),
     };
     let name = match s.view.name.trim() {
         "" => crate::NAME,

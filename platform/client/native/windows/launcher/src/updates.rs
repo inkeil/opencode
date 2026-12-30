@@ -92,7 +92,7 @@ impl Updates {
                 dialog(
                     view,
                     title,
-                    &format!("当前版本 v{}", build.version),
+                    &format!("当前版本 v{}", managed::display_version(&build.version)),
                     None,
                     "关闭",
                 );
@@ -133,7 +133,7 @@ impl Updates {
         view.available = false;
         view.update = "正在连接下载服务…".into();
         if workspace {
-            self.menu = format!("正在下载 v{}", item.version);
+            self.menu = format!("正在下载 v{}", managed::display_version(&item.version));
             dialog(
                 view,
                 &self.menu,
@@ -173,12 +173,13 @@ impl Updates {
 
     fn ready(&mut self, view: &mut View, text: &str) {
         let Some(item) = &self.item else { return };
-        self.menu = format!("重启更新至 v{}…", item.version);
+        let version = managed::display_version(&item.version);
+        self.menu = format!("重启更新至 v{version}…");
         let notes = item.notes.chars().take(300).collect::<String>();
         let info = format!("{notes}\n\n{text} 请先保存工作。选择稍后可从托盘右键菜单重新打开。");
         dialog(
             view,
-            &format!("v{} 已下载并验证", item.version),
+            &format!("v{version} 已下载并验证"),
             info.trim(),
             Some("重启更新"),
             "稍后",
@@ -286,7 +287,7 @@ impl Updates {
                         dialog(
                             view,
                             message,
-                            &format!("当前版本 v{}", build.version),
+                            &format!("当前版本 v{}", managed::display_version(&build.version)),
                             Some("重新检查"),
                             "关闭",
                         );
@@ -347,7 +348,7 @@ impl Updates {
                     view.available = true;
                     view.update = format!(
                         "发现新版本 v{}  {}",
-                        item.version,
+                        managed::display_version(&item.version),
                         item.notes.chars().take(200).collect::<String>()
                     );
                     self.item = Some(item);

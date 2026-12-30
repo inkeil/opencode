@@ -1,6 +1,9 @@
 //! A per-launch snapshot for the native Settings > About page. It contains
 //! only presentation fields, never a URL, credential, path, or signing key.
-use crate::{Build, NAME, managed::Theme};
+use crate::{
+    Build, NAME,
+    managed::{Theme, display_version},
+};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use serde_json::json;
 use std::io::{self, Write};
@@ -31,7 +34,7 @@ impl About {
             "accent":brand.map_or("#2261C6",|b|b.accent.as_str()),
             "vendor":brand.map_or("",|b|b.vendor.as_str()),
             "copyright":brand.map_or("",|b|b.copyright.as_str()),
-            "version":build.version, "channel":build.channel
+            "version":display_version(&build.version), "channel":build.channel
         }))?;
         bytes.push(b'\n');
         if let Some(t) = theme {

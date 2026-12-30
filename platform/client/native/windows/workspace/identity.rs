@@ -2,6 +2,8 @@
 //! The launcher publishes one atomic local snapshot. No requests, settings
 //! writes or polling timers are needed while these surfaces are hidden.
 use crate::palette::Pal;
+#[path = "prism_mark.rs"]
+mod prism_mark;
 use rune::{El, TextStyle, el, row, text};
 use std::{
     cell::RefCell,
@@ -53,6 +55,9 @@ impl Display {
         let icon = el().size(size, size);
         if let Some(image) = &self.logo {
             return icon.pixels_fit(image.pixels(), rune::SurfaceFit::Fit);
+        }
+        if prism_mark::is_default(self.name()) {
+            return prism_mark::mark(size);
         }
         let accent = rune::color::hex(self.fields["accent"].as_str().unwrap_or_default())
             .unwrap_or(p.q.submit);
@@ -149,6 +154,8 @@ pub fn mark(p: &Pal, width: f32, height: f32) -> Option<El> {
         .role("img").label(name.clone());
     if let Some(d) = display {
         mark = mark.child(d.badge(p, size));
+    } else if prism_mark::is_default(&name) {
+        mark = mark.child(prism_mark::mark(size));
     }
     Some(
         mark.child(text(name).font(TextStyle::new(font, 650.0)).color(p.text)

@@ -3,7 +3,7 @@ import { dirname, join } from "node:path"
 import { lstat, mkdir, open, readFile, rename, unlink, writeFile } from "node:fs/promises"
 import { path } from "./database"
 import { asset, brandPrefix, readManifest, root, settings, trustedKey, verifiedFile } from "./management"
-import { digest, regular, validBrand, validRelease, validVersion, type Release } from "./release"
+import { digest, displayVersion, regular, validBrand, validRelease, validVersion, type Release } from "./release"
 import { fail, hash, log, rows, run, secret, transaction } from "./store"
 
 type Actor = { email: string; root: number }
@@ -103,7 +103,7 @@ async function history() {
     const nodeId = list.find((event) => event.node)?.node || ""
     const progress = job.state === "已完成" ? 100 : list.findLast((event) => event.step < 100)?.step || 0
     const logs = list.map(({ time, message, level }) => ({ time, message, level }))
-    return { ...job, nodeId, progress, logs }
+    return { ...job, displayVersion: displayVersion(job.version), nodeId, progress, logs }
   })
 }
 
@@ -264,7 +264,7 @@ export async function downloadBuild(req: Request, id: string, user: Actor | unde
   const [job] = await rows<Job>(prefix + "where id=?", id)
   const file = job && (await output(job))
   if (!file) fail(404, "请检查构建结果、签名和安装包")
-  const suffix = "-" + job.version + "-" + job.channel + ".exe"
+  const suffix = "-" + displayVersion(job.version) + "-" + job.channel + ".exe"
   headers["Content-Disposition"] =
     'attachment; filename="Prism' +
     suffix +

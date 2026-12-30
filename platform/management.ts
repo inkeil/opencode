@@ -3,7 +3,7 @@ import { lstat, readFile, readdir } from "node:fs/promises"
 import { crc32 } from "node:zlib"
 import { path } from "./database"
 import { fail, hash, log, rows, run, transaction } from "./store"
-import { compareVersions, digest, regular, releaseKey, validRelease, validVersion, type Release } from "./release"
+import { compareVersions, digest, displayVersion, regular, releaseKey, validRelease, validVersion, type Release } from "./release"
 
 type Actor = { email: string; root: number }
 type Input = Record<string, unknown>
@@ -283,7 +283,7 @@ async function inventory() {
     }
   for (const item of known.values()) releases.push({ ...item, size: 0, notes: "签名或安装包不可用", available: false })
   releases.sort((a, b) => compareVersions(b.version, a.version))
-  return { releases, signing: !!key }
+  return { releases: releases.map((row) => ({ ...row, displayVersion: displayVersion(row.version) })), signing: !!key }
 }
 
 async function publish(item: Release, actor?: Actor) {
@@ -441,7 +441,7 @@ export async function clientRoute(req: Request) {
             headers: {
               ...headers,
               "Content-Type": "application/octet-stream",
-              "Content-Disposition": 'attachment; filename="Prism-' + item.version + '-windows-x64.exe"',
+              "Content-Disposition": 'attachment; filename="Prism-' + displayVersion(item.version) + '-windows-x64.exe"',
             },
           })
       }

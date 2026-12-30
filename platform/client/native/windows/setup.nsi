@@ -30,6 +30,9 @@ CRCCheck force
 !define ARP "Software\Microsoft\Windows\CurrentVersion\Uninstall\OpenCodePrism"
 !define MARKER ".prism-install.ini"
 !define PRODUCT_ID "{D8343118-294F-40EF-B6AD-335959A143F0}"
+!ifndef DISPLAY_VERSION
+  !error "Missing DISPLAY_VERSION for Windows setup"
+!endif
 
 Name "${APP}"
 OutFile "${OUT}"
@@ -51,7 +54,7 @@ VIAddVersionKey /LANG=2052 "LegalCopyright" "${COPYRIGHT}"
   !define MUI_UNICON "${ICON}"
 !endif
 !define MUI_ABORTWARNING
-!define MUI_WELCOMEPAGE_TEXT "本向导将为当前用户安装 ${APP} ${VERSION}。$\r$\n$\r$\n升级前请先退出已打开的客户端和任务窗口。安装不会更改独立安装的 OpenCode。"
+!define MUI_WELCOMEPAGE_TEXT "本向导将为当前用户安装 ${APP} ${DISPLAY_VERSION}。$\r$\n$\r$\n升级前请先退出已打开的客户端和任务窗口。安装不会更改独立安装的 OpenCode。"
 !insertmacro MUI_PAGE_WELCOME
 !define MUI_PAGE_CUSTOMFUNCTION_LEAVE DirectoryLeave
 !insertmacro MUI_PAGE_DIRECTORY
@@ -123,6 +126,17 @@ FunctionEnd
   ${EndIf}
 !macroend
 
+; Older installations (through 2.6.18) stored the PE version in DisplayVersion.
+; New ones use InternalVersion for every upgrade and ownership check.
+!macro ReadInstalledVersion out
+  ClearErrors
+  ReadRegStr ${out} HKCU "${ARP}" "InternalVersion"
+  ${If} ${Errors}
+    ClearErrors
+    ReadRegStr ${out} HKCU "${ARP}" "DisplayVersion"
+  ${EndIf}
+!macroend
+
 !macro SharedFunctions prefix
 ; Only read a layout after the ARP directory and product marker match. A
 ; registered name is never an arbitrary path. Every child is derived from the
@@ -165,7 +179,8 @@ Function ${prefix}ReadLayout
     ; A stale copy of the uninstaller has a different embedded files.nsh.
     StrCmp $OldMain "${MAIN_EXE}" 0 done
     StrCmp "$OldStem-desktop.exe" "${DESKTOP_EXE}" 0 done
-    ReadRegStr $0 HKCU "${ARP}" "DisplayVersion"
+    !insertmacro ReadInstalledVersion $0
+    IfErrors done
     StrCmp $0 "${VERSION}" 0 done
   !else
     !insertmacro CheckDestination "$OldMain" "${MAIN_EXE}"
@@ -328,7 +343,8 @@ Function CheckUpdateTarget
   StrCmp $0 "${BRAND_ID}" 0 invalid
   ReadRegStr $0 HKCU "${ARP}" "Channel"
   StrCmp $0 "${CHANNEL}" 0 invalid
-  ReadRegStr $0 HKCU "${ARP}" "DisplayVersion"
+  !insertmacro ReadInstalledVersion $0
+  IfErrors invalid
   ${GetFileVersion} "$INSTDIR\$OldMain" $1
   StrCmp $1 "$0.0" 0 invalid
   ${VersionCompare} "${VERSION}" "$0" $1
@@ -408,7 +424,8 @@ Function LegacyFile
     IfErrors done
     StrCmp $0 "" done
     ${If} $9 == "$INSTDIR\Prism.exe"
-      ReadRegStr $1 HKCU "${ARP}" "DisplayVersion"
+      !insertmacro ReadInstalledVersion $1
+      IfErrors done
       StrCmp $0 "$1.0" 0 done
     ${EndIf}
   ${EndIf}
@@ -475,7 +492,8 @@ Section "Install"
   !insertmacro RecordProgram "CliExe" "desktop\" "$OldStem-cli.exe" "${CLI_EXE}"
   !insertmacro RecordProgram "CliVersion" "desktop\" "$OldStem-cli.version" "${CLI_VERSION}"
   WriteRegStr HKCU "${ARP}" "BrandId" "${BRAND_ID}"
-  WriteRegStr HKCU "${ARP}" "DisplayVersion" "${VERSION}"
+  WriteRegStr HKCU "${ARP}" "InternalVersion" "${VERSION}"
+  WriteRegStr HKCU "${ARP}" "DisplayVersion" "${DISPLAY_VERSION}"
   WriteRegStr HKCU "${ARP}" "Channel" "${CHANNEL}"
   WriteRegStr HKCU "${ARP}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
   WriteRegStr HKCU "${ARP}" "QuietUninstallString" '"$INSTDIR\Uninstall.exe" /S'
