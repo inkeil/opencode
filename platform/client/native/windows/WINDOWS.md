@@ -63,17 +63,13 @@ stamp.js
 ```powershell
 $tools = Join-Path (Split-Path -Parent (Get-Location).Path) '.prism-win-267'
 $out = Join-Path (Split-Path -Parent (Get-Location).Path) 'OpenCode-Prism-1.0.0-windows-x64-setup.exe'
-pwsh -NoProfile -File .\platform\client\native\windows\package.ps1 -Tools $tools -Output $out -ClientVersion 2.6.19 -Channel stable -ReleasePublicKey .\release-public.pem
+pwsh -NoProfile -File .\platform\client\native\windows\package.ps1 -Tools $tools -Output $out -ClientVersion 1.0.0 -Channel stable -ReleasePublicKey .\release-public.pem
 if ($LASTEXITCODE -ne 0) { throw "打包失败，退出码 $LASTEXITCODE" }
 ```
 
 把示例路径换成管理员分发的发布公钥（PEM SPKI，RSA 2048 至 4096 位）。没有公钥时可省略 `-ReleasePublicKey` 做本机试用。这样的安装包能显示版本提示，无法下载安装更新，需要手动换成带公钥的包才能接收后续升级。
 
-`-ClientVersion` 指定内部升级号，默认 `2.6.19`，与上游桌面和 CLI 版本独立。内部升级号由三段十进制数组成，每段 0 至 65534，同一通道发布新包必须递增。`-Channel` 取 `stable`（默认）或 `beta`。
-
-从内部升级号 `2.6.19` 起，安装向导和 Windows「已安装的应用」显示 `1.0.0`，之后 `2.6.20` 显示 `1.0.1`，`2.7.0` 显示 `1.1.0`。旧版本的显示保持不变。预置配置、签名清单和可执行文件版本继续使用内部升级号。检查卸载登记时，`DisplayVersion` 是显示版本，`InternalVersion` 是内部升级号。升级旧版时，安装程序会在缺少 `InternalVersion` 时读取旧的 `DisplayVersion`。
-
-脚本读取 `desktop\opencode-cli.version`，核对 `opencode-cli.exe --version`、仓库根 `package.json` 的版本和 Bun 版本，再用通用 Rust 模板生成带版本信息、品牌图标、公开配置及更新公钥的启动器。CLI 的版本检查也会写日志，脚本为它单独设置 XDG 目录。直接运行 `package.ps1` 默认会打印并保留 `STAGE=<Tools>\build-<GUID>\stage`，可直接运行该目录的品牌主程序（默认为 `Prism.exe`）验证。`files.nsh` 与 `stage` 同级，按构建时的实际清单逐一卸载文件、移除空目录。成功后核对终端的 `OUTPUT` 和 `SHA256`。
+`-ClientVersion` 默认 `1.0.0`，与上游桌面和 CLI 版本独立。版本格式为三段十进制数，每段 0 至 65534，同一通道发布新包必须递增。`-Channel` 取 `stable`（默认）或 `beta`。脚本读取 `desktop\opencode-cli.version`，核对 `opencode-cli.exe --version`、仓库根 `package.json` 的版本和 Bun 版本，再用通用 Rust 模板生成带版本信息、品牌图标、公开配置及更新公钥的启动器。CLI 的版本检查也会写日志，脚本为它单独设置 XDG 目录。直接运行 `package.ps1` 默认会打印并保留 `STAGE=<Tools>\build-<GUID>\stage`，可直接运行该目录的品牌主程序（默认为 `Prism.exe`）验证。`files.nsh` 与 `stage` 同级，按构建时的实际清单逐一卸载文件、移除空目录。成功后核对终端的 `OUTPUT` 和 `SHA256`。
 
 `desktop` 请使用整套自编译输出或官方解压目录。`preset.ps1` 的 `Get-PrismDesktopFiles` 与 `Get-PrismClientFiles` 分别列出上游运行时和平台源码，包含 `client\oauth.ts`、账号与模型接入、原生启动器和插件。新版安装包不再带本机演示服务。请检查 `stage` 中没有服务端源码、个人账号文件、平台数据库、私钥或构建机上的配置。打包脚本不执行 Windows Authenticode 签名。每次重打包都要重新核对成品哈希。
 
@@ -115,7 +111,7 @@ $win = '.\platform\client\native\windows'
 - 浏览器授权的本机回调页使用本次登录服务的品牌快照，显示名称、副标题、主题色、标志与图标。无有效品牌时使用通用文案。工作区窗口标题在启动时读取品牌，新对话页和关于页可在运行中读取最新快照。
 - 新版服务端签发 2 小时的访问令牌。「记住此设备」默认勾选，公用电脑请取消勾选。手动取消后，编辑地址和刷新服务能力都不会重新勾选。勾选时，`launcher/src/session.rs` 用当前用户的 DPAPI 加密已轮换的刷新凭据和工作区选择，绑定服务地址、品牌与通道。连续 7 天未续期或授权满 30 天需重新登录。退出登录时会清除本机凭据并请求服务端撤销授权。
 - 2.6.11 工作区任务栏与托盘优先使用后台的独立图标，缺少时回退到登录 Logo 或应用图标。用户已有的固定项可能保留 Windows 缓存图标。上游的「关闭到托盘」若另行启用，可能额外显示原生托盘图标。
-- 通用包保留 `prism-windows-x64-v1/<通道>`。品牌包在安装器 `Comments` 中记录 `prism-windows-x64-v2/<通道>/<品牌标识>`，签名也包含品牌标识。首次从通用包切换到品牌包请手动安装。以后更改同一品牌的名称或图标时保持其标识稳定，更新安装程序时按标识匹配，避免跨品牌覆盖。
+- 通用包保留 `prism-windows-x64-v1/<通道>`。品牌包在安装器 `Comments` 中记录 `prism-windows-x64-v3/<通道>/<品牌标识>`，签名也包含品牌标识。首次从通用包切换到品牌包请手动安装。以后更改同一品牌的名称或图标时保持其标识稳定，更新安装程序时按标识匹配，避免跨品牌覆盖。
 - 安装后，同一品牌的在线配置可修改桌面和开始菜单的受管快捷方式、窗口图标及已安装应用的展示信息。安装程序与 EXE 内嵌图标在下次打包后变化。安装目录、卸载登记键和本地会话目录始终使用稳定标识。升级前请保留上一版安装包和工作区备份。
 
 ## 从零准备上游 2.6.7

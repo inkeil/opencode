@@ -127,7 +127,17 @@ impl Sessions {
         if bytes.len() > 65536 {
             return None;
         }
-        let data = protect(&bytes, &self.entropy(name, scope), false).ok()?;
+        // 2.6.18 binds its one-use handoff to the signed migration installer.
+        // The installed program is 1.0.0. Reuse the same locked bytes and keep
+        // the brand, channel, origin and ten-minute expiry checks intact.
+        let decrypt = |version| protect(&bytes, &self.entropy(name, version), false).ok();
+        let data = decrypt(scope).or_else(|| {
+            if name == UPDATE && scope == "1.0.0" && !self.build.preset.is_null() {
+                decrypt("2.6.19")
+            } else {
+                None
+            }
+        })?;
         serde_json::from_slice(&data).ok()
     }
 

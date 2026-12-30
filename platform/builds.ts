@@ -3,7 +3,7 @@ import { dirname, join } from "node:path"
 import { lstat, mkdir, open, readFile, rename, unlink, writeFile } from "node:fs/promises"
 import { path } from "./database"
 import { asset, brandPrefix, readManifest, root, settings, trustedKey, verifiedFile } from "./management"
-import { digest, displayVersion, regular, validBrand, validRelease, validVersion, type Release } from "./release"
+import { digest, regular, validBrand, validRelease, validVersion, type Release } from "./release"
 import { fail, hash, log, rows, run, secret, transaction } from "./store"
 
 type Actor = { email: string; root: number }
@@ -103,7 +103,7 @@ async function history() {
     const nodeId = list.find((event) => event.node)?.node || ""
     const progress = job.state === "已完成" ? 100 : list.findLast((event) => event.step < 100)?.step || 0
     const logs = list.map(({ time, message, level }) => ({ time, message, level }))
-    return { ...job, displayVersion: displayVersion(job.version), nodeId, progress, logs }
+    return { ...job, nodeId, progress, logs }
   })
 }
 
@@ -202,6 +202,11 @@ export async function buildAction(
       if (!(await current()).root) fail(403, "需要平台管理员权限")
       const config = await preset(input, origin)
       const { version, channel } = config
+      if (input.migration === true) {
+        if (version !== "2.6.19" || channel !== "stable" || !nodes().some((n) => n.online && n.kind === "docker"))
+          fail(400, "旧版迁移仅适用于 Docker 节点上的一次性正式版过渡包")
+        Object.assign(config, { migration: true })
+      }
       const now = Date.now()
       const id = crypto.randomUUID()
       await run(
@@ -264,7 +269,7 @@ export async function downloadBuild(req: Request, id: string, user: Actor | unde
   const [job] = await rows<Job>(prefix + "where id=?", id)
   const file = job && (await output(job))
   if (!file) fail(404, "请检查构建结果、签名和安装包")
-  const suffix = "-" + displayVersion(job.version) + "-" + job.channel + ".exe"
+  const suffix = "-" + job.version + "-" + job.channel + ".exe"
   headers["Content-Disposition"] =
     'attachment; filename="Prism' +
     suffix +
@@ -307,6 +312,8 @@ async function claim(node: Worker) {
       "select id,preset from client_builds where state='排队中' order by created,id limit 1",
     )
     if (!job) return { id: null }
+    const config = JSON.parse(job.preset)
+    if (config.migration === true && node.kind !== "docker") return { id: null }
     const lease = secret()
     await run(
       "update client_builds set state='构建中',updated=?,lease=?,detail='构建节点已领取任务' where id=?",
@@ -315,7 +322,7 @@ async function claim(node: Worker) {
       job.id,
     )
     await record(job.id, 1, (node.kind === "docker" ? "Docker" : "Windows") + " 节点已领取任务", "info", node.id)
-    return { id: job.id, lease, preset: JSON.parse(job.preset) }
+    return { id: job.id, lease, preset: config }
   })
 }
 
@@ -368,8 +375,12 @@ async function complete(
   item: Release,
   key: NonNullable<Awaited<ReturnType<typeof trustedKey>>>,
 ) {
+  const [task] = await rows<{ preset: string }>("select preset from client_builds where id=? and state='构建中'", job.id)
+  if (!task) fail(409, "任务已取消或已结束")
+  const migration = JSON.parse(task.preset).migration === true
   if (
     !validRelease(item, key) ||
+    (migration ? item.format !== undefined : item.format !== 3) ||
     item.publish ||
     !item.brand ||
     item.brand !== (await settings()).brand.id ||

@@ -30,8 +30,18 @@ CRCCheck force
 !define ARP "Software\Microsoft\Windows\CurrentVersion\Uninstall\OpenCodePrism"
 !define MARKER ".prism-install.ini"
 !define PRODUCT_ID "{D8343118-294F-40EF-B6AD-335959A143F0}"
-!ifndef DISPLAY_VERSION
-  !error "Missing DISPLAY_VERSION for Windows setup"
+; Only the old updater checks this wrapper's PE version against the signed
+; 2.6.19 offer. The payload and every installed version check use VERSION.
+!ifdef LEGACY_UPGRADE
+  !if "${LEGACY_UPGRADE}" != "2.6.19"
+    !error "LEGACY_UPGRADE must be 2.6.19"
+  !endif
+  !if "${VERSION}" != "1.0.0"
+    !error "LEGACY_UPGRADE may only install 1.0.0"
+  !endif
+  !define SETUP_VERSION "${LEGACY_UPGRADE}"
+!else
+  !define SETUP_VERSION "${VERSION}"
 !endif
 
 Name "${APP}"
@@ -40,11 +50,11 @@ InstallDir "$LOCALAPPDATA\Programs\OpenCode Prism"
 InstallDirRegKey HKCU "${ARP}" "InstallLocation"
 ShowInstDetails nevershow
 ShowUninstDetails nevershow
-VIProductVersion "${VERSION}.0"
+VIProductVersion "${SETUP_VERSION}.0"
 VIAddVersionKey /LANG=2052 "ProductName" "${APP}"
 VIAddVersionKey /LANG=2052 "FileDescription" "${APP} 安装程序"
-VIAddVersionKey /LANG=2052 "FileVersion" "${VERSION}"
-VIAddVersionKey /LANG=2052 "ProductVersion" "${VERSION}"
+VIAddVersionKey /LANG=2052 "FileVersion" "${SETUP_VERSION}"
+VIAddVersionKey /LANG=2052 "ProductVersion" "${SETUP_VERSION}"
 VIAddVersionKey /LANG=2052 "Comments" "${SIGNATURE_ID}"
 VIAddVersionKey /LANG=2052 "CompanyName" "${VENDOR}"
 VIAddVersionKey /LANG=2052 "LegalCopyright" "${COPYRIGHT}"
@@ -54,7 +64,7 @@ VIAddVersionKey /LANG=2052 "LegalCopyright" "${COPYRIGHT}"
   !define MUI_UNICON "${ICON}"
 !endif
 !define MUI_ABORTWARNING
-!define MUI_WELCOMEPAGE_TEXT "本向导将为当前用户安装 ${APP} ${DISPLAY_VERSION}。$\r$\n$\r$\n升级前请先退出已打开的客户端和任务窗口。安装不会更改独立安装的 OpenCode。"
+!define MUI_WELCOMEPAGE_TEXT "本向导将为当前用户安装 ${APP} ${VERSION}。$\r$\n$\r$\n升级前请先退出已打开的客户端和任务窗口。安装不会更改独立安装的 OpenCode。"
 !insertmacro MUI_PAGE_WELCOME
 !define MUI_PAGE_CUSTOMFUNCTION_LEAVE DirectoryLeave
 !insertmacro MUI_PAGE_DIRECTORY
@@ -99,6 +109,13 @@ Function .onInit
     StrCpy $UpdateMode 1
     StrCpy $LockTries 120
   ${EndIf}
+  !ifdef LEGACY_UPGRADE
+    ${If} $UpdateMode != 1
+      MessageBox MB_OK|MB_ICONSTOP "此安装包仅供 2.6.18 客户端自动更新。请使用正式安装包。" /SD IDOK
+      SetErrorLevel 1
+      Abort
+    ${EndIf}
+  !endif
   ClearErrors
 FunctionEnd
 
@@ -126,17 +143,6 @@ FunctionEnd
   ${EndIf}
 !macroend
 
-; Older installations (through 2.6.18) stored the PE version in DisplayVersion.
-; New ones use InternalVersion for every upgrade and ownership check.
-!macro ReadInstalledVersion out
-  ClearErrors
-  ReadRegStr ${out} HKCU "${ARP}" "InternalVersion"
-  ${If} ${Errors}
-    ClearErrors
-    ReadRegStr ${out} HKCU "${ARP}" "DisplayVersion"
-  ${EndIf}
-!macroend
-
 !macro SharedFunctions prefix
 ; Only read a layout after the ARP directory and product marker match. A
 ; registered name is never an arbitrary path. Every child is derived from the
@@ -144,15 +150,16 @@ FunctionEnd
 Function ${prefix}ReadLayout
   StrCpy $Problem "客户端安装文件登记不匹配。请核对安装目录和安装包。"
   ReadRegStr $OldMain HKCU "${ARP}" "MainExe"
-  ReadINIStr $0 "$INSTDIR\${MARKER}" "Payload" "Layout"
+  ReadINIStr $2 "$INSTDIR\${MARKER}" "Payload" "Layout"
   ${If} $OldMain == ""
-  ${AndIf} $0 == ""
+  ${AndIf} $2 == ""
     ; Up to 2.6.11 these were the only names installed by setup.nsi.
     StrCpy $Legacy 1
     StrCpy $OldMain "Prism.exe"
     StrCpy $OldStem "opencode"
   ${Else}
-    StrCmp $0 "1" 0 done
+    StrCmp $2 "1" +2
+    StrCmp $2 "2" 0 done
     StrLen $0 $OldMain
     IntCmp $0 5 +1 done +1
     IntCmp $0 128 +1 +1 done
@@ -177,12 +184,27 @@ Function ${prefix}ReadLayout
   ${EndIf}
   !if "${prefix}" != ""
     ; A stale copy of the uninstaller has a different embedded files.nsh.
+    StrCmp $2 "2" 0 done
     StrCmp $OldMain "${MAIN_EXE}" 0 done
     StrCmp "$OldStem-desktop.exe" "${DESKTOP_EXE}" 0 done
-    !insertmacro ReadInstalledVersion $0
+    ClearErrors
+    ReadRegStr $0 HKCU "${ARP}" "DisplayVersion"
     IfErrors done
     StrCmp $0 "${VERSION}" 0 done
   !else
+    ; A manual repair may reinstall the same version. A layout 1 install
+    ; belongs to the previous version series and can be migrated in place.
+    ${If} $2 == "2"
+      ClearErrors
+      ReadRegStr $0 HKCU "${ARP}" "DisplayVersion"
+      IfErrors done
+      StrCmp $0 "" done
+      ${VersionCompare} "${VERSION}" "$0" $1
+      ${If} $1 == 2
+        StrCpy $Problem "已安装更高版本的客户端，请使用最新安装包。"
+        Return
+      ${EndIf}
+    ${EndIf}
     !insertmacro CheckDestination "$OldMain" "${MAIN_EXE}"
     !insertmacro CheckDestination "desktop\$OldStem-desktop.exe" "desktop\${DESKTOP_EXE}"
     !insertmacro CheckDestination "desktop\$OldStem-desktop.dll" "desktop\${DESKTOP_DLL}"
@@ -343,12 +365,23 @@ Function CheckUpdateTarget
   StrCmp $0 "${BRAND_ID}" 0 invalid
   ReadRegStr $0 HKCU "${ARP}" "Channel"
   StrCmp $0 "${CHANNEL}" 0 invalid
-  !insertmacro ReadInstalledVersion $0
+  ReadINIStr $1 "$INSTDIR\${MARKER}" "Payload" "Layout"
+  !ifdef LEGACY_UPGRADE
+    StrCmp $1 "1" 0 invalid
+  !else
+    StrCmp $1 "2" 0 invalid
+  !endif
+  ReadRegStr $0 HKCU "${ARP}" "DisplayVersion"
   IfErrors invalid
   ${GetFileVersion} "$INSTDIR\$OldMain" $1
+  IfErrors invalid
   StrCmp $1 "$0.0" 0 invalid
-  ${VersionCompare} "${VERSION}" "$0" $1
-  StrCmp $1 1 0 invalid
+  !ifdef LEGACY_UPGRADE
+    StrCmp $0 "2.6.18" 0 invalid
+  !else
+    ${VersionCompare} "${VERSION}" "$0" $1
+    StrCmp $1 1 0 invalid
+  !endif
   Return
   invalid:
     System::Call 'kernel32::CloseHandle(p $AppMutex)'
@@ -424,7 +457,7 @@ Function LegacyFile
     IfErrors done
     StrCmp $0 "" done
     ${If} $9 == "$INSTDIR\Prism.exe"
-      !insertmacro ReadInstalledVersion $1
+      ReadRegStr $1 HKCU "${ARP}" "DisplayVersion"
       IfErrors done
       StrCmp $0 "$1.0" 0 done
     ${EndIf}
@@ -484,7 +517,9 @@ Section "Install"
   SetOutPath "$INSTDIR"
   WriteUninstaller "$INSTDIR\Uninstall.exe"
   WriteRegStr HKCU "${ARP}" "PreviousMainExe" "$OldMain"
-  WriteINIStr "$INSTDIR\${MARKER}" "Payload" "Layout" "1"
+  ; Old installers only recognize layout 1. Block them from overwriting a
+  ; migrated installation even when their numeric version appears higher.
+  WriteINIStr "$INSTDIR\${MARKER}" "Payload" "Layout" "2"
   IfErrors failed
   !insertmacro RecordProgram "MainExe" "" "$OldMain" "${MAIN_EXE}"
   !insertmacro RecordProgram "DesktopExe" "desktop\" "$OldStem-desktop.exe" "${DESKTOP_EXE}"
@@ -492,8 +527,7 @@ Section "Install"
   !insertmacro RecordProgram "CliExe" "desktop\" "$OldStem-cli.exe" "${CLI_EXE}"
   !insertmacro RecordProgram "CliVersion" "desktop\" "$OldStem-cli.version" "${CLI_VERSION}"
   WriteRegStr HKCU "${ARP}" "BrandId" "${BRAND_ID}"
-  WriteRegStr HKCU "${ARP}" "InternalVersion" "${VERSION}"
-  WriteRegStr HKCU "${ARP}" "DisplayVersion" "${DISPLAY_VERSION}"
+  WriteRegStr HKCU "${ARP}" "DisplayVersion" "${VERSION}"
   WriteRegStr HKCU "${ARP}" "Channel" "${CHANNEL}"
   WriteRegStr HKCU "${ARP}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
   WriteRegStr HKCU "${ARP}" "QuietUninstallString" '"$INSTDIR\Uninstall.exe" /S'

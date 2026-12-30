@@ -32,7 +32,7 @@ function origin(text: string) {
   return u.origin
 }
 
-type Preset = { version: string; channel: "stable" | "beta"; brand: { id: string }; origin: string }
+type Preset = { version: string; channel: "stable" | "beta"; brand: { id: string }; origin: string; migration?: true }
 type Job = { id: string; lease: string; preset: Preset }
 const docker = process.platform === "linux"
 const server = docker && args.origin === "http://server:8787" ? args.origin : origin(args.origin!)
@@ -163,6 +163,7 @@ async function build(job: Job) {
     const item: Release = JSON.parse(await readFile(join(output, channel + "-" + version + ".json"), "utf8"))
     if (
       !validRelease(item, key) ||
+      (preset.migration === true ? item.format !== undefined : item.format !== 3) ||
       item.brand !== preset.brand.id ||
       item.version !== version ||
       item.channel !== channel ||

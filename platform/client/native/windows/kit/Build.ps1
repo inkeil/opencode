@@ -15,8 +15,6 @@ if (!(Test-Path -LiteralPath $Preset -PathType Leaf)) {
 $win = Join-Path $PSScriptRoot 'platform\client\native\windows'
 . "$win\preset.ps1"
 $settings = Read-PrismPreset $Preset
-$displayVersion = Get-PrismDisplayVersion "$PSScriptRoot\tools\bun.exe" $settings.version
-# Release paths and signed manifests are keyed by the original upgrade version.
 $tag = "$($settings.channel)-$($settings.version)"
 $base = Join-Path $PSScriptRoot 'output'
 $destination = Join-Path $base $tag
@@ -27,7 +25,7 @@ $null = New-Item -ItemType Directory -Path $work
 try {
     $result = Join-Path $work 'result'
     $null = [IO.Directory]::CreateDirectory($result)
-    $name = "$($settings.brand.name)-$displayVersion-$($settings.channel).exe"
+    $name = "$($settings.brand.name)-$($settings.version)-$($settings.channel).exe"
     $exe = Join-Path $result $name
     $options = @{
         Tools = Join-Path $PSScriptRoot 'tools'

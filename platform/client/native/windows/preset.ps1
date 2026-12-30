@@ -64,17 +64,6 @@ function Read-PrismPreset([string]$Path) {
     return $data
 }
 
-# The offline kit ships the same release.ts and Bun as the connected worker.
-# Keep the public label out of the preset, signed manifest and PE versions.
-function Get-PrismDisplayVersion([string]$Bun, [string]$Version) {
-    $release = [IO.Path]::GetFullPath("$PSScriptRoot\..\..\..\release.ts")
-    $label = & $Bun --no-env-file --print '(await import(Bun.argv.at(-2))).displayVersion(Bun.argv.at(-1))' $release $Version
-    if ($LASTEXITCODE -ne 0 -or $label -isnot [string] -or $label -cnotmatch '\A[0-9]+\.[0-9]+\.[0-9]+\z') {
-        throw '无法确定客户端显示版本。请检查打包工具和发布脚本。'
-    }
-    return $label
-}
-
 # A matching version alone is insufficient: the upstream CLI ignores the
 # project alias. Run the exact binary selected for the workspace, with its
 # local server, settings, database and logs isolated from user profiles.

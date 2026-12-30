@@ -3,7 +3,7 @@ import { createPrivateKey, createPublicKey } from "node:crypto"
 import { copyFile, mkdir, readdir, readFile, writeFile } from "node:fs/promises"
 import { dirname, join } from "node:path"
 import { parseArgs } from "node:util"
-import { displayVersion, regular, validVersion, validBrand, releaseKey } from "../../../release"
+import { regular, validVersion, validBrand, releaseKey } from "../../../release"
 import { verifyAstGrep } from "./ast-grep"
 
 const { values: args } = parseArgs({
@@ -79,6 +79,13 @@ console.log("PRISM_STAGE=validate")
 const coding = await verifyAstGrep(tools)
 await regular(args.preset!, 524288)
 const data = await Bun.file(args.preset!).json()
+// Only the old updater needs a higher, separately signed installer. The
+// application and the saved preset have the same version as the standard build.
+const migration = data.migration === true
+if (migration) {
+  if (data.version !== "2.6.19" || data.channel !== "stable") throw Error("迁移包版本不正确")
+  delete data.migration
+}
 fields(data, [
   "schema",
   "platform",
@@ -139,7 +146,7 @@ for (const image of [data.logo, data.icon]) {
   )
     throw Error("软件图标格式不正确")
 }
-const signature = "prism-windows-x64-v2/" + channel + "/" + brand.id
+const signature = "prism-windows-x64-v" + (migration ? 2 : 3) + "/" + channel + "/" + brand.id
 const defs = { APP: app, BRAND_ID: brand.id, VENDOR: vendor, COPYRIGHT: copyright, SIGNATURE_ID: signature }
 await writeFile(
   join(work, "brand.nsh"),
@@ -151,8 +158,9 @@ await writeFile(
 )
 console.log("PRISM_STAGE=compile")
 await mkdir(stage)
+if (migration) data.version = "1.0.0"
 await writeFile(join(work, "public.json"), JSON.stringify({
-  version, channel, brandId: brand.id, preset: data, origin, modulus, exponent,
+  version: data.version, channel, brandId: brand.id, preset: data, origin, modulus, exponent,
 }))
 const desktop = join(tools, "desktop")
 await execute([process.execPath, "--no-env-file", join(tools, "stamp.js"), tools, work, desktop])
@@ -227,8 +235,8 @@ await execute([
   "UTF8",
   "-DSTAGE=" + stage,
   "-DOUT=" + setup,
-  "-DVERSION=" + version,
-  "-DDISPLAY_VERSION=" + displayVersion(version),
+  "-DVERSION=" + data.version,
+  ...(migration ? ["-DLEGACY_UPGRADE=" + version] : []),
   "-DCHANNEL=" + channel,
   "-DICON=" + icon,
   join(src, "setup.nsi"),
@@ -251,4 +259,5 @@ await execute([
   args.out!,
   "--brand",
   brand.id,
+  ...(migration ? ["--migration"] : []),
 ])

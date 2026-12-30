@@ -4,7 +4,7 @@ mod branding;
 mod installer;
 
 pub use branding::{Brand, Config, Theme, is_home, load, locked, preset, refresh};
-pub use installer::{Installer, Release, display_version, download, newer, verify};
+pub use installer::{Installer, Release, download, newer, verify};
 
 use crate::Build;
 use reqwest::{Client, StatusCode, redirect::Policy};
@@ -161,7 +161,9 @@ pub fn fetch(build: &Build, origin: &str, stop: &AtomicBool) -> io::Result<Boots
         .append_pair("channel", &build.channel)
         .append_pair("version", &build.version);
     if !build.preset.is_null() {
-        url.query_pairs_mut().append_pair("brand", &build.brand_id);
+        url.query_pairs_mut()
+            .append_pair("brand", &build.brand_id)
+            .append_pair("format", "3");
     }
     let mut body = Vec::new();
     read(url, &mut body, 65536, stop, None)?;

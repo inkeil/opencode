@@ -2,7 +2,7 @@
 param(
     [Parameter(Mandatory)][string]$Tools,
     [Parameter(Mandatory)][string]$Output,
-    [string]$ClientVersion = '2.6.19',
+    [string]$ClientVersion = '1.0.0',
     [ValidateSet('stable', 'beta')][string]$Channel = 'stable',
     [string]$ReleasePublicKey,
     [string]$Preset,
@@ -72,7 +72,7 @@ if ($Preset) {
 }
 if ($ClientVersion -notmatch '\A(?:0|[1-9][0-9]{0,4})(?:\.(?:0|[1-9][0-9]{0,4})){2}\z' -or
     ($ClientVersion.Split('.') | Where-Object { [int]$_ -gt 65534 })) {
-    throw '客户端内部升级号必须是三段数字，例如 2.6.19，每段最大 65534。'
+    throw '客户端版本必须是三段数字，例如 2.6.8，每段最大 65534。'
 }
 $modulus = ''
 $exponent = ''
@@ -132,8 +132,7 @@ if ($package.packageManager -match '^bun@(\d+\.\d+\.\d+)' -and $bunVersion -ne $
     throw "Bun 版本 $bunVersion 与仓库指定的 $($package.packageManager) 不一致。"
 }
 
-$displayVersion = Get-PrismDisplayVersion $bun $ClientVersion
-Write-Host "Prism $displayVersion ($Channel) / OpenCode $version / Bun $bunVersion"
+Write-Host "Prism $ClientVersion ($Channel) / OpenCode $version / Bun $bunVersion"
 Write-Host 'PRISM_STAGE=brand'
 $app = $vendor = $copyright = 'OpenCode Prism'
 $brandId = ''
@@ -143,7 +142,7 @@ if ($settings) {
     $vendor = if ($settings.brand.vendor) { $settings.brand.vendor } else { $app }
     $copyright = if ($settings.brand.copyright) { $settings.brand.copyright } else { $vendor }
     $brandId = $settings.brand.id
-    $signature = "prism-windows-x64-v2/$Channel/$brandId"
+    $signature = "prism-windows-x64-v3/$Channel/$brandId"
 }
 @"
 !define APP "$app"
@@ -196,7 +195,7 @@ $manifest = @(
 Set-Content -LiteralPath "$build\files.nsh" -Value $manifest -Encoding utf8BOM
 $null = [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($Output))
 Write-Host 'PRISM_STAGE=package'
-& $nsis /V3 /INPUTCHARSET UTF8 "/DSTAGE=$stage" "/DOUT=$Output" "/DVERSION=$ClientVersion" "/DDISPLAY_VERSION=$displayVersion" "/DCHANNEL=$Channel" "/DICON=$icon" $setup
+& $nsis /V3 /INPUTCHARSET UTF8 "/DSTAGE=$stage" "/DOUT=$Output" "/DVERSION=$ClientVersion" "/DCHANNEL=$Channel" "/DICON=$icon" $setup
 if ($LASTEXITCODE -ne 0) { throw "安装包编译失败，退出码 $LASTEXITCODE" }
 Write-Host "OUTPUT=$Output"
 Write-Host "SHA256=$((Get-FileHash -LiteralPath $Output -Algorithm SHA256).Hash)"

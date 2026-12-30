@@ -22,7 +22,7 @@ if ($Preset) {
     $settings = Read-PrismPreset $Preset
     if ($settings.version -cne $ClientVersion -or $settings.channel -cne $Channel) { throw '打包配置与签名请求不匹配。' }
     $app = $settings.brand.name
-    $signature = "prism-windows-x64-v2/$Channel/$($settings.brand.id)"
+    $signature = "prism-windows-x64-v3/$Channel/$($settings.brand.id)"
     $branding = @('--brand', $settings.brand.id)
 }
 $target = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($ReleaseDirectory)

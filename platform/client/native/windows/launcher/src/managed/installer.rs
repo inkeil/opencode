@@ -49,17 +49,6 @@ fn version(value: &str) -> Option<[u16; 3]> {
     parts.next().is_none().then_some(result)
 }
 
-// Presentation only. The signed release, PE metadata and update handoff keep
-// the original version, including across the first public 1.0.0 release.
-pub fn display_version(value: &str) -> String {
-    match version(value) {
-        Some([2, 6, patch]) if patch >= 19 => format!("1.0.{}", patch - 19),
-        Some([2, minor, patch]) if minor >= 7 => format!("1.{}.{patch}", minor - 6),
-        Some([major, minor, patch]) if major >= 3 => format!("{}.{minor}.{patch}", major - 1),
-        _ => value.to_owned(),
-    }
-}
-
 pub fn newer(build: &Build, item: &Release) -> bool {
     let brand = (!build.preset.is_null()).then_some(build.brand_id.as_str());
     item.channel == build.channel
@@ -71,7 +60,7 @@ fn product(build: &Build) -> &'static str {
     if build.preset.is_null() {
         "prism-windows-x64-v1"
     } else {
-        "prism-windows-x64-v2"
+        "prism-windows-x64-v3"
     }
 }
 
@@ -315,6 +304,8 @@ mod tests {
         item.brand = Some(build.brand_id.clone());
         assert!(verify(&build, &build.origin, &item).is_err());
         item.signature = signature(&format!("prism-windows-x64-v2\n{}", build.brand_id));
+        assert!(verify(&build, &build.origin, &item).is_err());
+        item.signature = signature(&format!("prism-windows-x64-v3\n{}", build.brand_id));
         assert!(verify(&build, &build.origin, &item).is_ok());
         assert!(verify(&build, "https://elsewhere.example.org", &item).is_err());
         item.size += 1;

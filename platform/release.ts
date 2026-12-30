@@ -6,6 +6,8 @@ import { parseArgs } from "node:util"
 
 export type Release = {
   brand?: string
+  // Older branded installers have no format and use the v2 signing context.
+  format?: 3
   version: string
   channel: "stable" | "beta"
   size: number
@@ -22,17 +24,6 @@ export function validVersion(value: unknown): value is string {
     /^(0|[1-9]\d{0,4})(\.(0|[1-9]\d{0,4})){2}$/.test(value) &&
     value.split(".").every((n) => Number(n) <= 65534)
   )
-}
-
-// A release's signed version is also its monotonic upgrade key. Never compare
-// or sign this label. Keep the mapping aligned with the offline Rust launcher.
-export function displayVersion(version: string): string {
-  if (!validVersion(version)) return version
-  const [major, minor, patch] = version.split(".").map(Number)
-  if (major === 2 && minor === 6 && patch >= 19) return `1.0.${patch - 19}`
-  if (major === 2 && minor >= 7) return `1.${minor - 6}.${patch}`
-  if (major >= 3) return `${major - 1}.${minor}.${patch}`
-  return version
 }
 
 export function compareVersions(a: string, b: string) {
@@ -56,7 +47,7 @@ export function releaseKey(pem: string) {
 // Keep this wire format in sync with the Windows launcher. Only the build machine holds the private key.
 function payload(item: Release) {
   if (item.brand)
-    return ["prism-windows-x64-v2", item.brand, item.channel, item.version, String(item.size), item.sha256].join("\n")
+    return ["prism-windows-x64-v" + (item.format ?? 2), item.brand, item.channel, item.version, String(item.size), item.sha256].join("\n")
   return ["prism-windows-x64-v1", item.channel, item.version, String(item.size), item.sha256].join("\n")
 }
 
@@ -67,6 +58,7 @@ function decision(item: Release) {
 export function validRelease(item: Release, key: KeyObject) {
   if (
     !item ||
+    (item.format !== undefined && (item.format !== 3 || !item.brand)) ||
     (item.brand !== undefined && (typeof item.brand !== "string" || !validBrand(item.brand))) ||
     !validVersion(item.version) ||
     (item.channel !== "stable" && item.channel !== "beta") ||
@@ -116,6 +108,7 @@ async function prepare() {
       channel: { type: "string", default: "stable" },
       notes: { type: "string" },
       publish: { type: "boolean", default: false },
+      migration: { type: "boolean", default: false },
     },
   })
   const { file, version, channel, key, dir, publish, brand } = values
@@ -124,6 +117,7 @@ async function prepare() {
     !/\.exe$/i.test(file) ||
     !validVersion(version) ||
     !dir ||
+    (values.migration && (!brand || version !== "2.6.19" || channel !== "stable" || publish)) ||
     !key ||
     (brand !== undefined && !validBrand(brand)) ||
     (channel !== "stable" && channel !== "beta")
@@ -138,6 +132,7 @@ async function prepare() {
   const publicKey = releaseKey(createPublicKey(privateKey).export({ type: "spki", format: "pem" }).toString())
   const sha256 = await digest(file)
   const item: Release = { brand, channel, version, sha256, size, notes, publish, signature: "", approval: "" }
+  if (brand && !values.migration) item.format = 3
   item.signature = sign("RSA-SHA256", Buffer.from(payload(item)), privateKey).toString("base64")
   item.approval = sign("RSA-SHA256", Buffer.from(decision(item)), privateKey).toString("base64")
   if (!validRelease(item, publicKey)) throw Error("签名自检失败")

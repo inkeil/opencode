@@ -72,7 +72,7 @@ function Nodes({ nodes, builds, stale }) {
                 : !node.online
                   ? "离线"
                   : job
-                    ? channels[job.channel] + " " + (job.displayVersion || job.version) + " 构建中"
+                    ? channels[job.channel] + " " + job.version + " 构建中"
                     : node.jobId
                       ? "忙碌"
                       : "空闲"}
@@ -110,7 +110,7 @@ function BuildLog({ row }) {
         hidden={!open}
         ref={list}
         id={"log-" + row.id}
-        aria-label={(row.displayVersion || row.version) + " 打包日志"}
+        aria-label={row.version + " 打包日志"}
         tabIndex={0}
         className="mt-1 max-h-56 space-y-1.5 overflow-y-auto rounded-lg bg-slate-50 px-3 py-3 text-[13px] leading-5 text-slate-700"
         onScroll={(e) => {
@@ -147,9 +147,8 @@ function BuildRow({ row, disconnected, stale, disabled, retry, cancel, onVersion
         <div className="grid min-w-0 gap-1.5">
           <div className="flex flex-wrap items-center gap-2">
             <span className="font-semibold wrap-anywhere">
-              {row.name} {row.displayVersion || row.version}
+              {row.name} {row.version}
             </span>
-            {row.displayVersion && row.displayVersion !== row.version && <Badge>升级号 {row.version}</Badge>}
             <Badge>{channels[row.channel]}</Badge>
             <Badge tone={tones[row.state]}>
               {working(row) && !disconnected && !stale && <LoaderCircle size={13} className="animate-spin" />}{" "}
@@ -199,7 +198,7 @@ function BuildRow({ row, disconnected, stale, disabled, retry, cancel, onVersion
         )}
       </div>
       {working(row) && row.progress != null && (
-        <progress className="block" value={row.progress} max="100" aria-label={(row.displayVersion || row.version) + " 打包进度"} />
+        <progress className="block" value={row.progress} max="100" aria-label={row.version + " 打包进度"} />
       )}
       {disconnected && <Notice tone="amber">构建节点已离线。正在等待节点重新连接，超时后可重试。</Notice>}
       {row.logs?.length > 0 && <BuildLog row={row} />}
@@ -231,7 +230,7 @@ export default function ClientBuild({
   onVersions,
 }) {
   const { call, confirm, toast } = useConsole()
-  const [version, setVersion] = useState("2.6.19")
+  const [version, setVersion] = useState("1.0.0")
   const [channel, setChannel] = useState("stable")
   const [queue, setQueue] = useState(null)
   const [pending, setPending] = useState("")
@@ -246,8 +245,8 @@ export default function ClientBuild({
   const reserved = [...builds.filter((row) => working(row) || row.state === "已完成"), ...snapshot.releases]
   const taken = (v, c) => reserved.some((row) => row.channel === c && row.version === v)
   const current = reserved.find((row) => row.channel === channel && row.version === version)
-  const latest = reserved
-    .filter((row) => row.channel === channel)
+  const latest = snapshot.releases
+    .filter((row) => row.channel === channel && !row.legacy && row.available)
     .map((row) => row.version)
     .sort((a, b) => b.localeCompare(a, "en", { numeric: true }))[0]
   const nextVersion = latest?.replace(/\d+$/, (patch) => String(Number(patch) + 1))
@@ -316,7 +315,7 @@ export default function ClientBuild({
   async function retry(row) {
     if (
       await confirm({
-        title: "重新打包 " + channels[row.channel] + " " + (row.displayVersion || row.version),
+        title: "重新打包 " + channels[row.channel] + " " + row.version,
         body: "将使用当前保存的品牌和服务地址重新创建任务。",
         confirm: "重新打包",
       })
@@ -328,7 +327,7 @@ export default function ClientBuild({
     if (
       await confirm({
         title: "取消打包任务",
-        body: "取消 " + channels[row.channel] + " " + (row.displayVersion || row.version) + " 的打包任务？取消后可重新提交。",
+        body: "取消 " + channels[row.channel] + " " + row.version + " 的打包任务？取消后可重新提交。",
         confirm: "取消任务",
         danger: true,
       })
@@ -379,12 +378,12 @@ export default function ClientBuild({
           </div>
           <div className="min-w-0 space-y-3">
             <div className="grid gap-3 sm:grid-cols-2">
-              <Field label="内部升级号">
+              <Field label="客户端版本号">
                 <input
                   className="font-mono"
                   value={version}
                   maxLength={17}
-                  placeholder="2.6.19"
+                  placeholder="1.0.0"
                   autoComplete="off"
                   onChange={(e) => setVersion(e.target.value.trim())}
                 />
@@ -397,7 +396,7 @@ export default function ClientBuild({
               </Field>
             </div>
             {!valid(version) ? (
-              <Notice tone="amber">请使用三段数字，例如 2.6.19。每段在 0 至 65534 之间，不能有多余的前导零。</Notice>
+              <Notice tone="amber">请使用三段数字，例如 1.0.0。每段在 0 至 65534 之间，不能有多余的前导零。</Notice>
             ) : current && working(current) ? (
               <Notice>
                 此版本正在打包。
@@ -406,12 +405,12 @@ export default function ClientBuild({
                 </button>
               </Notice>
             ) : current?.state === "已完成" && current.available ? (
-              <Notice tone="green">安装包已就绪，请在下方「打包记录」中下载。再次打包需递增内部升级号。</Notice>
+              <Notice tone="green">安装包已就绪，请在下方「打包记录」中下载。再次打包需递增版本号。</Notice>
             ) : current ? (
-              <Notice tone="amber">当前通道已使用该升级号。请递增升级号，或查看下方已有的任务。</Notice>
+              <Notice tone="amber">当前通道已使用该版本号。请递增版本号，或查看下方已有的任务。</Notice>
             ) : (
               <p className="text-xs leading-relaxed text-slate-500">
-                同一通道的升级号必须递增。升级号 2.6.19 对外显示为 1.0.0，2.6.20 显示为 1.0.1。
+                客户端仅接收同一通道的更高版本。版本号和通道仅用于本次打包。
               </p>
             )}
             {current && nextVersion && valid(nextVersion) && (

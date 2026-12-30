@@ -283,8 +283,8 @@ function Versions({ snapshot, busy, update }) {
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-2">
                   <Monitor size={16} className="text-slate-500" />
-                  <span className="font-semibold wrap-anywhere">{row.displayVersion || row.version}</span>
-                  {row.displayVersion && row.displayVersion !== row.version && <Badge>升级号 {row.version}</Badge>}
+                  <span className="font-semibold wrap-anywhere">{row.version}</span>
+                  {row.legacy && <span className="text-xs text-slate-500">{row.version === "2.6.19" ? "仅用于 2.6.18 迁移到 1.0.0" : "旧版"}</span>}
                   <Badge tone={row.channel === "beta" ? "amber" : "gray"}>{channel}</Badge>
                   <Badge tone={live ? "green" : row.state === "已撤回" ? "gray" : "blue"}>{row.state}</Badge>
                 </div>
@@ -486,13 +486,12 @@ export default function ClientManagement() {
       "客户端配置已保存",
     )
   }
-  async function release({ channel, version, displayVersion, sha256, state }, label) {
-    const title = displayVersion && displayVersion !== version ? displayVersion + "（升级号 " + version + "）" : version
+  async function release({ channel, version, sha256, state }, label) {
     const revoke = state === "已发布"
     const verb = revoke ? "撤回" : "发布"
     if (
       !(await confirm({
-        title: verb + " " + label + " " + title,
+        title: verb + " " + label + " " + version,
         body: revoke
           ? "停止向用户提供此版本。已安装的客户端不会自动回退。"
           : "确认校验过此安装包？发布后，对应通道的客户端可收到新版本提示。",
@@ -501,7 +500,7 @@ export default function ClientManagement() {
       }))
     )
       return
-    await write(verb + "客户端版本", { channel, version, sha256 }, "已" + verb + " " + title)
+    await write(verb + "客户端版本", { channel, version, sha256 }, "已" + verb + " " + version)
   }
 
   function open(name) {

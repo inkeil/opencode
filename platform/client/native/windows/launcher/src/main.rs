@@ -141,7 +141,7 @@ fn main() -> std::process::ExitCode {
         return fail;
     };
     if flag == "--version" {
-        println!("{}", managed::display_version(&build.version));
+        println!("{}", build.version);
         return ok;
     }
     if matches!(flag, "--install-links" | "--uninstall-links") {

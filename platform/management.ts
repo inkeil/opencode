@@ -3,7 +3,7 @@ import { lstat, readFile, readdir } from "node:fs/promises"
 import { crc32 } from "node:zlib"
 import { path } from "./database"
 import { fail, hash, log, rows, run, transaction } from "./store"
-import { compareVersions, digest, displayVersion, regular, releaseKey, validRelease, validVersion, type Release } from "./release"
+import { compareVersions, digest, regular, releaseKey, validRelease, validVersion, type Release } from "./release"
 
 type Actor = { email: string; root: number }
 type Input = Record<string, unknown>
@@ -273,6 +273,7 @@ async function inventory() {
       releases.push({
         channel: item.channel,
         version: item.version,
+        legacy: !!item.brand && item.format !== 3,
         sha256: item.sha256,
         notes: item.notes,
         size: item.size,
@@ -282,8 +283,8 @@ async function inventory() {
       })
     }
   for (const item of known.values()) releases.push({ ...item, size: 0, notes: "签名或安装包不可用", available: false })
-  releases.sort((a, b) => compareVersions(b.version, a.version))
-  return { releases: releases.map((row) => ({ ...row, displayVersion: displayVersion(row.version) })), signing: !!key }
+  releases.sort((a, b) => Number(!!a.legacy) - Number(!!b.legacy) || compareVersions(b.version, a.version))
+  return { releases, signing: !!key }
 }
 
 async function publish(item: Release, actor?: Actor) {
@@ -375,7 +376,8 @@ export async function clientAction(action: string, input: Input, current: () => 
   return { ok: true }
 }
 
-async function latest(channel: string, current: string, target: string | null) {
+async function latest(channel: string, current: string, target: string | null, format: string | null) {
+  if (format !== null && (format !== "3" || !target)) return null
   const key = await trustedKey()
   if (!key) return null
   const candidates = (
@@ -388,7 +390,11 @@ async function latest(channel: string, current: string, target: string | null) {
     .sort((a, b) => compareVersions(b.version, a.version))
   for (const row of candidates) {
     const item = await readManifest(name(row), key)
-    if (!item || (item.brand ?? null) !== target || item.sha256 !== row.sha256 || !(await verifiedFile(item))) continue
+    if (!item || (item.brand ?? null) !== target || item.sha256 !== row.sha256) continue
+    if ((item.format === 3) !== (format === "3")) continue
+    // The one-time installer only accepts the last development build.
+    if (item.brand && !item.format && item.version === "2.6.19" && current !== "2.6.18") continue
+    if (!(await verifiedFile(item))) continue
     const { version, size, notes, sha256, signature } = item
     return {
       version,
@@ -418,7 +424,7 @@ export async function clientRoute(req: Request) {
       q.get("arch") === "x64" &&
       (channel === "stable" || channel === "beta") &&
       validVersion(version)
-        ? await latest(channel, version, q.get("brand"))
+        ? await latest(channel, version, q.get("brand"), q.get("format"))
         : null
     return Response.json({ brand, config, update, supportsDeviceLogin: true }, { headers })
   }
@@ -441,7 +447,7 @@ export async function clientRoute(req: Request) {
             headers: {
               ...headers,
               "Content-Type": "application/octet-stream",
-              "Content-Disposition": 'attachment; filename="Prism-' + displayVersion(item.version) + '-windows-x64.exe"',
+              "Content-Disposition": 'attachment; filename="Prism-' + item.version + '-windows-x64.exe"',
             },
           })
       }
