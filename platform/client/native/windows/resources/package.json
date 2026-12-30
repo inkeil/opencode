@@ -1,5 +1,6 @@
 {
   "name": "prism-windows-resources",
   "private": true,
-  "dependencies": { "pngjs": "7.0.0", "resedit": "2.0.3" }
+  "dependencies": { "pngjs": "7.0.0", "resedit": "2.0.3" },
+  "devDependencies": { "@types/pngjs": "6.0.5" }
 }
