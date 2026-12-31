@@ -699,6 +699,8 @@ function normalizeDir(directory: string) {
  * are matched as ordinary text instead of FTS5 operators.
  */
 function matchQuery(folded: string) {
+  // Split within each phrase, so a two-character query still requires adjacent tokens in order.
+  const phrase = (text: string, prefix: boolean) => `"${SessionSearchIndex.separateHan(text).trim()}"${prefix ? "*" : ""}`
   return Array.from(folded.matchAll(/"([^"]*)"?(\**)|([^\s"]+)/g))
     .flatMap((match) => {
       const quoted = match[1]
@@ -706,14 +708,14 @@ function matchQuery(folded: string) {
         const inner = quoted.trim()
         if (!/[\p{L}\p{N}]/u.test(inner)) return []
         const prefix = Boolean(match[2]) && /[\p{L}\p{N}]$/u.test(inner)
-        return [prefix ? `"${inner}"*` : `"${inner}"`]
+        return [phrase(inner, prefix)]
       }
       const raw = match[3] ?? ""
       const base = raw.replace(/\*+$/g, "").replaceAll("*", " ").trim()
       if (!/[\p{L}\p{N}]/u.test(base)) return []
       // Only attach `*` after a letter or digit so terms like `foo-*` do not end on an empty prefix token.
       const prefix = raw.endsWith("*") && /[\p{L}\p{N}]$/u.test(base)
-      return [prefix ? `"${base}"*` : `"${base}"`]
+      return [phrase(base, prefix)]
     })
     .join(" AND ")
 }
@@ -727,6 +729,8 @@ function parseSnippetTerms(query: string) {
     new Set(
       normalizeText(query)
         .split(/[^\p{L}\p{N}]+/u)
+        // A neighboring English word may have matched only via stemming (e.g. running任务 → runs任务).
+        .flatMap((term) => [term, ...(term.match(/\p{Script=Han}+/gu) ?? [])])
         .filter((term) => term.length > 0 && term !== "and" && term !== "or" && term !== "not"),
     ),
   ).toSorted((a, b) => b.length - a.length)

@@ -20,7 +20,7 @@ import { SessionMessage } from "./message.js"
 type DatabaseService = Database.Interface["db"]
 
 /** Bump when the columns, tokenizer, triggers or extracted text change, so {@link ensure} rebuilds. */
-export const Version = 1
+export const Version = 2
 
 export type Layout = "compact" | "text"
 
@@ -241,12 +241,40 @@ const Folds = [
   ["þ", "th"],
   ["Þ", "TH"],
 ]
-const fold = (column: string) =>
-  `${Folds.reduce((text, [from, to]) => `replace(${text}, '${from}', '${to}')`, column)} AS ${column}`
 
 /** Applies the same extra-letter ASCII folds that {@link SourceView} indexes into `session_search`. */
 export const foldText = (value: string) =>
   Folds.reduce((text, [from, to]) => text.replaceAll(from, to), value)
+
+// unicode61 sees an uninterrupted run of Han and Latin letters as a single word. Share the same
+// unified and compatibility ideograph ranges between SQLite GLOB and the query regexp.
+const Han = "[〇\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\u{20000}-\u{2ee5f}\u{2f800}-\u{2fa1f}\u{30000}-\u{3347f}]"
+const ideograph = new RegExp(Han, "gu")
+export const separateHan = (value: string) => value.replace(ideograph, " $& ")
+
+// Keep triggers usable by every SQLite connection. Only split text containing Han, and halve long
+// strings first: substr with a character offset scans UTF-8 from the start on each call. An ordered
+// subquery keeps the characters in sequence on SQLite versions before aggregate ORDER BY (3.44).
+const BlockSize = 64
+const tokenize = (column: string) => `(
+  SELECT CASE WHEN length(CAST(body AS BLOB)) > length(body) AND body GLOB '*${Han}*' THEN (
+    WITH RECURSIVE
+    blocks(start, s, n) AS (
+      SELECT 0, body, length(body)
+      UNION ALL
+      SELECT start + side * (n / 2),
+        CASE WHEN side = 0 THEN substr(s, 1, n / 2) ELSE substr(s, n / 2 + 1) END, (n + side) / 2
+      FROM blocks CROSS JOIN (SELECT 0 AS side UNION ALL SELECT 1) WHERE n > ${BlockSize}
+    ),
+    positions(j) AS (VALUES (1) UNION ALL SELECT j + 1 FROM positions WHERE j < ${BlockSize})
+    SELECT group_concat(CASE WHEN s GLOB '*${Han}*' THEN (
+      SELECT group_concat(CASE WHEN ch GLOB '${Han}' THEN ' ' || ch || ' ' ELSE ch END, '') FROM (
+        SELECT substr(s, j, 1) AS ch FROM positions WHERE j <= n ORDER BY j
+      )
+    ) ELSE s END, '') FROM (SELECT s, n FROM blocks WHERE n <= ${BlockSize} ORDER BY start)
+  ) ELSE body END
+  FROM (SELECT ${Folds.reduce((text, [from, to]) => `replace(${text}, '${from}', '${to}')`, column)} AS body)
+) AS ${column}`
 
 /**
  * One row per title or message with text to index: user text, a finished assistant's text (part rows, then inline
@@ -254,7 +282,7 @@ export const foldText = (value: string) =>
  * that queued them; each column keeps its first {@link MaxText} characters.
  */
 const SourceView = `CREATE VIEW session_search_source AS
-SELECT source_id, session_id, ${fold("title")}, ${fold("summary")}, ${fold("user_text")}, ${fold("assistant_text")} FROM (
+SELECT source_id, session_id, ${tokenize("title")}, ${tokenize("summary")}, ${tokenize("user_text")}, ${tokenize("assistant_text")} FROM (
   SELECT id AS source_id, id AS session_id, substr(title, 1, ${MaxText}) AS title, NULL AS summary, NULL AS user_text, NULL AS assistant_text
   FROM session_v2 WHERE trim(coalesce(title, '')) <> ''
   UNION ALL

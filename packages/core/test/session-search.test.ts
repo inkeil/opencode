@@ -264,6 +264,28 @@ describe("SessionSearch", () => {
       }),
   )
 
+  it.effect("matches adjacent Han characters and stems adjoining English in existing and new messages", () =>
+    Effect.gen(function* () {
+      const { search, addSession, addMessages, buildIndex } = yield* setup
+      yield* addSession({ id: "a", title: "修复用户登录问题" })
+      yield* addSession({ id: "b", title: "用户登出记录" })
+      yield* addMessages("a", [user("a1", "排查API超时原因")])
+      yield* buildIndex
+      yield* addMessages("b", [assistant("b1", [textPart("前文".repeat(100) + "worker runs任务时发生API请求超时")])])
+
+      const ids = (query: string) =>
+        search.search({ query }).pipe(Effect.map((result) => result.items.map((item) => item.sessionID).toSorted()))
+      expect(yield* ids("登录")).toEqual([ses("a")])
+      expect(yield* ids("录登")).toEqual([])
+      expect(yield* ids("api超时")).toEqual([ses("a")])
+      expect(yield* ids("API 超时")).toEqual([ses("a"), ses("b")])
+      expect(yield* ids('"API 超时"')).toEqual([ses("a")])
+      expect(yield* ids('"worker running" 任务')).toEqual([ses("b")])
+      const mixed = yield* search.search({ query: "running任务" })
+      expect(mixed.items[0]?.matches?.[0]?.snippet).toContain("worker runs任务")
+    }),
+  )
+
   it.effect("filters by directory prefix, sessionID and subagents, and pages listings", () =>
     Effect.gen(function* () {
       const { search, addSession, addMessages, buildIndex } = yield* setup

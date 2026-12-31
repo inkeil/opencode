@@ -216,9 +216,9 @@ describe("SessionSearchIndex", () => {
         compact: yield* hash("compact"),
         text: yield* hash("text"),
       }).toEqual({
-        version: 1,
-        compact: "2e71a11e28e2a65887e43b78786ab1b19d4c2f57f758008f7c8aa13a8a13ca36",
-        text: "26eb886bf1c5d1098ded9280ba792b37c46bdb8fd3ed2d81b4efc8f6ad0f8437",
+        version: 2,
+        compact: "337e3720874b12f1ff4b60253f9c8fc32e0d923bab4646f1b00b17290fab7e67",
+        text: "00249c15f837d4a791c4544cef1cc264e3a7fa5080d410213a030f87d0d05c8f",
       })
     }),
   )
@@ -297,10 +297,11 @@ describe("SessionSearchIndex", () => {
           user("a2", "second alpha prompt"),
           assistant("a3", []),
         ])
-        yield* addParts(db, id("a3"), [text("firstpart"), tool("call_1", "parttool"), text("secondpart")])
+        yield* addParts(db, id("a3"), [text("firstpart"), tool("call_1", "parttool"), text("第一个secondpart示例")])
         yield* addMessages(db, sessionB, [user("b1", "beta prompt")])
         yield* index(db, layout)
         expect(yield* find(db, "firstpart secondpart")).toEqual([id("a3")])
+        expect(yield* find(db, "secondpart")).toEqual([id("a3")])
 
         // The triggers keep the index current in the same transaction as the write.
         yield* db
@@ -444,7 +445,7 @@ describe("SessionSearchIndex", () => {
     Effect.gen(function* () {
       const db = yield* database()
       yield* addSession(db, sessionA, null)
-      yield* addMessages(db, sessionA, [user("1", "kept prompt")])
+      yield* addMessages(db, sessionA, [user("1", "保留kept提示")])
       yield* index(db)
 
       yield* writeState(db, { version: SessionSearchIndex.Version - 1 })
