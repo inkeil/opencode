@@ -1,4 +1,5 @@
 {
+  "command.provider.connect.description": "查看和连接可用的模型提供商",
   "deepLink.open.description": "有一个链接请求打开此文件夹。",
   "desktop.backgroundNotice.message": "客户端将在后台继续运行",
   "desktop.cameraUsage": "你可以允许内置浏览器中的网站使用摄像头。",

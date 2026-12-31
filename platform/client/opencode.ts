@@ -1,11 +1,13 @@
 import { homedir } from "node:os"
+import { get } from "node:http"
 import { mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
-import { pathToFileURL } from "node:url"
+import { fileURLToPath, pathToFileURL } from "node:url"
 import type { Profile } from "../profile"
 import { type Account, ClientError, ensureAccess, origin, request, requireModel, type Summary } from "./account"
 import { skillCenter } from "./skills"
 import { personalModels, type PersonalModel } from "./personal"
+import { codeModeEnabled } from "./model-order"
 import { clientFailure } from "./model-response"
 
 function variants(profile: Profile) {
@@ -51,6 +53,16 @@ function modelConfig({ name, profile }: Summary["models"][number]) {
 
 function catalog(models: Summary["models"], preferred: string, personal?: PersonalModel[]) {
   const selected = models.find((m) => m.name === preferred) ?? models[0]
+  // Older gateways cannot resolve aliases. Leave those IDs to OpenCode's own defaults.
+  const modes: [string, boolean][] = []
+  for (const model of models) {
+    if (model.profile?.tools === false || typeof model.codeModeEnabled === "boolean")
+      modes.push(["prism/" + model.name, model.profile?.tools !== false && model.codeModeEnabled === true])
+  }
+  for (const model of personal ?? [])
+    modes.push(["prism-personal/" + model.id, codeModeEnabled(model.model, model.tools)])
+  // OpenCode matches without case, last rule wins. Prefer off if two old aliases differ only by case.
+  modes.sort((a, b) => Number(b[1]) - Number(a[1]))
   const own = personal?.map((item) => [item.id, {
     name: item.name,
     limit: { context: 32000, output: 4096 },
@@ -58,11 +70,69 @@ function catalog(models: Summary["models"], preferred: string, personal?: Person
   }])
   return JSON.stringify({
     model: selected ? "prism/" + selected.name : !preferred && personal?.[0] ? "prism-personal/" + personal[0].id : undefined,
+    experimental: modes.length ? { full_codemode: Object.fromEntries(modes) } : undefined,
     providers: {
       prism: { models: Object.fromEntries(models.map((m) => [m.name, modelConfig(m)])) },
       ...(own?.length ? { "prism-personal": { models: Object.fromEntries(own) } } : {}),
     },
   })
+}
+
+// Use a private loopback relay per workspace. Never let a system-wide Browse
+// instance, the first executable on PATH, or a previous login own these tabs.
+async function workspaceBrowser(root: string, base: Record<string, string | undefined>) {
+  const bin = fileURLToPath(new URL("../../runtime/browse.exe", import.meta.url))
+  if (process.platform !== "win32" || !(await Bun.file(bin).exists())) return
+  if (["CI", "RUNE_HEADLESS", "RUNE_VERIFY", "RUNE_STAGE_WARM", "OPENCODE_STAGE_WARM"]
+    .some((key) => !/^(?:0|false)?$/i.test(base[key]?.trim() ?? ""))) return
+  const home = join(root, "browse")
+  mkdirSync(home, { recursive: true, mode: 0o700 })
+  // Prefer the same port on later launches so an explicitly paired browser
+  // can reconnect. Fall back to a free port instead of attaching to a stranger.
+  const reserve = (port: number) => Bun.listen({ hostname: "127.0.0.1", port, socket: { data() {} } })
+  const preferred = 20000 + new Bun.CryptoHasher("sha256").update(root).digest().readUInt16LE(0) % 28000
+  let lease
+  try {
+    lease = reserve(preferred)
+  } catch {
+    lease = reserve(0)
+  }
+  const port = String(lease.port)
+  lease.stop(true)
+  const environment = {
+    OPENCODE_BROWSER_HOME: home,
+    OPENCODE_BROWSER_PORT: port,
+    OPENCODE_BROWSER_ALLOW_REMOTE_DRIVERS: "0",
+    OPENCODE_BROWSER_AUTO_UPDATE: "off",
+    OPENCODE_BROWSER_UPDATE_CHECK: "0",
+    OPENCODE_BROWSER_AUTOSTART: "0",
+  }
+  const env = Object.fromEntries(Object.entries(base).filter(([key]) =>
+    /^(?:systemroot|windir|comspec|temp|tmp|userprofile|localappdata|appdata|programfiles(?:\(x86\))?|path)$/i.test(key)))
+  const child = Bun.spawn([bin, "serve"], {
+    cwd: home, env: { ...env, ...environment }, windowsHide: true,
+    stdin: "ignore", stdout: "ignore", stderr: "ignore",
+  })
+  const stop = () => {
+    if (child.exitCode === null && !child.killed) child.kill()
+  }
+  // Do not block an offline sign-in indefinitely or redirect to another process.
+  for (let n = 0; n < 30 && child.exitCode === null; n++) {
+    await Bun.sleep(80)
+    const ok = await new Promise<boolean>((resolve) => {
+      const req = get({ host: "127.0.0.1", port, path: "/version", agent: false }, (res) => {
+        res.resume()
+        resolve(res.statusCode === 200)
+      })
+      req.setTimeout(200, () => req.destroy())
+      req.on("error", () => resolve(false))
+    })
+    if (!ok || child.exitCode !== null) continue
+    Object.assign(base, environment, { PRISM_BROWSE_BIN: bin })
+    return { stop, server: { type: "local", command: [bin, "mcp", "--tools", "plain"], cwd: home, environment, pool: true } }
+  }
+  stop()
+  throw new Error("浏览器服务未就绪")
 }
 
 function cli() {
@@ -131,8 +201,12 @@ export async function connect(account: Account, data: Summary, desktop?: { home:
   }
   if (desktop) {
     for (const key of ["CONFIG", "DATA", "STATE", "CACHE"]) base["XDG_" + key + "_HOME"] = join(root, key.toLowerCase())
-    for (const key of ["OPENCODE_CONFIG", "OPENCODE_CONFIG_DIR", "OPENCODE_CONFIG_CONTENT", "OPENCODE_SERVER_URL"])
-      delete base[key]
+    for (const key of Object.keys(base)) {
+      if (/^(OPENCODE_(CONFIG|CONFIG_DIR|CONFIG_CONTENT|SERVER_URL|API_KEY|BROWSER_.*)|PRISM_BROWSE_BIN)$/i.test(key))
+        delete base[key]
+    }
+    base.PRISM_MANAGED_WORKSPACE = "1"
+    base.OPENCODE_DISABLE_FREE_MODELS = "1"
     base.OPENCODE_DISABLE_AUTOUPDATE = "1"
     base.OPENCODE_DISABLE_MODELS_FETCH = "1"
   }
@@ -179,11 +253,20 @@ export async function connect(account: Account, data: Summary, desktop?: { home:
       }).catch(() => new Response(null, { status: 502 }))
     },
   })
+  const browser = desktop ? await workspaceBrowser(root, base).catch(() => {
+    console.warn("浏览器自动化暂不可用，其他工作区功能可继续使用。")
+    return undefined
+  }) : undefined
   const config = {
+    mcp: desktop ? { servers: { browse: browser?.server ?? {
+      type: "local", command: ["browse", "mcp"], disabled: true,
+    } } } : undefined,
     plugins: (desktop ? ["variants", "office", "coding"] : ["variants"]).map((id) => pathToFileURL(join(import.meta.dir, id)).href),
     skills: skills ? [skills.directory] : undefined,
     agents: desktop ? { "prism-office": { mode: "primary", description: "办公助手 · 文稿、表格和会议纪要" } } : undefined,
     policies: [
+      ...(desktop ? ["opencode", "opencode-go"].map((resource) =>
+        ({ action: "integration.connect", resource, effect: "deny" })) : []),
       { action: "provider.use", resource: "*", effect: "deny" },
       { action: "provider.use", resource: "prism", effect: "allow" },
       ...(own ? [{ action: "provider.use", resource: "prism-personal", effect: "allow" }] : []),
@@ -212,6 +295,7 @@ export async function connect(account: Account, data: Summary, desktop?: { home:
   let closed = false
   function stop() {
     closed = true
+    browser?.stop()
     clearInterval(timer)
     relay.stop(true)
     rmSync(file, { force: true })

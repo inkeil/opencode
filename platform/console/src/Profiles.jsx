@@ -2,6 +2,7 @@ import { useEffect, useState } from "react"
 import { LoaderCircle, RotateCcw, SlidersHorizontal } from "lucide-react"
 import { useConsole } from "./context"
 import { Badge, Button, Field, Modal, Notice, num } from "./ui"
+import { codeModeEnabled } from "../../client/model-order"
 
 const inputs = { text: "文本", image: "图片", video: "视频", audio: "音频", pdf: "PDF" }
 
@@ -64,18 +65,27 @@ export function MatchStatus({ lookup }) {
 }
 
 export function initialDraft(row) {
-  return row?.profileMode === "manual"
-    ? { manual: true, profile: row.profile }
-    : row?.profilePinned
-      ? { source: row.profileSource, snapshot: row.profile }
-      : {}
+  const draft =
+    row?.profileMode === "manual"
+      ? { manual: true, profile: row.profile }
+      : row?.profilePinned
+        ? { source: row.profileSource, snapshot: row.profile }
+        : {}
+  return { ...draft, codeMode: row?.codeMode || "auto" }
 }
 
-export function profileData(draft = {}) {
-  if (!draft.manual) return { profileMode: "auto", profileSource: draft.source || "" }
+function modeFor(draft, profile) {
+  const mode = draft?.codeMode || "auto"
+  return mode === "on" && !profile?.tools ? "auto" : mode
+}
+
+export function profileData(draft = {}, match) {
+  const codeMode = modeFor(draft, resolve(draft, match)?.profile)
+  if (!draft.manual) return { profileMode: "auto", profileSource: draft.source || "", codeMode }
   const p = draft.profile
   return {
     profileMode: "manual",
+    codeMode,
     profile: {
       ...p,
       context: Number(p.context),
@@ -101,9 +111,10 @@ function features(p) {
   ].filter(Boolean)
 }
 
-export function ProfileSummary({ profile, manual, source, pinned }) {
+export function ProfileSummary({ profile, manual, source, pinned, remote, codeMode = "auto" }) {
   if (!profile) return null
   const details = features(profile)
+  const active = codeModeEnabled(remote, profile.tools, codeMode)
   return (
     <div className="mt-1 text-xs leading-5 text-slate-500">
       <span
@@ -114,15 +125,24 @@ export function ProfileSummary({ profile, manual, source, pinned }) {
       </span>{" "}
       · 上下文 {num(profile.context)} · 输出 {num(profile.output)}
       {details.length > 0 && <span> · {details.join(" / ")}</span>}
+      <span>
+        {" "}
+        · Code Mode {codeMode === "auto" ? "自动" : ""}
+        {active ? "开启" : "关闭"}
+      </span>
     </div>
   )
 }
 
-export function ProfileSettings({ draft, onChange, match, lookup }) {
+export function ProfileSettings({ draft, onChange: update, match, lookup, remote = match?.remote }) {
   const resolved = resolve(draft, match)
   const p = resolved?.profile
   const choices = match?.candidates || []
   const manual = draft.manual
+  const codeMode = modeFor(draft, p)
+  function onChange(next) {
+    update({ codeMode, ...next })
+  }
   function change(changes) {
     onChange({ ...draft, profile: { ...p, ...changes } })
   }
@@ -206,6 +226,28 @@ export function ProfileSettings({ draft, onChange, match, lookup }) {
         </>
       )}
       {manual && <ManualFields profile={p} change={change} />}
+      {p && (
+        <Field
+          label="Code Mode（代码模式）"
+          hint={
+            !p.tools
+              ? "需要模型支持工具调用。当前模型已关闭工具调用。"
+              : "自动按上游模型 ID 判断。开启后通过 execute 组合调用文件、终端等工具。确认模型支持后再手动开启。"
+          }
+        >
+          <select
+            aria-label="Code Mode"
+            value={codeMode}
+            onChange={(e) => onChange({ ...draft, codeMode: e.target.value })}
+          >
+            <option value="auto">自动（当前{codeModeEnabled(remote, p.tools) ? "开启" : "关闭"}）</option>
+            <option value="on" disabled={!p.tools}>
+              开启
+            </option>
+            <option value="off">关闭</option>
+          </select>
+        </Field>
+      )}
       {!manual && p && (
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
           <div className="space-y-0.5">
@@ -389,7 +431,7 @@ function ManualFields({ profile: p, change }) {
   )
 }
 
-export function BatchPreview({ draft, match }) {
+export function BatchPreview({ draft, remote, match }) {
   const selected = resolve(draft, match)
   if (!selected) return match && <div className="text-xs text-red-700">来源已失效，请调整能力</div>
   return (
@@ -397,6 +439,8 @@ export function BatchPreview({ draft, match }) {
       {selected.source && <div className="mt-1 text-xs text-slate-500 wrap-anywhere">{selected.source}</div>}
       <ProfileSummary
         profile={selected.profile}
+        codeMode={modeFor(draft, selected.profile)}
+        remote={remote}
         source={selected.source}
         manual={draft?.manual}
         pinned={!!draft?.source}

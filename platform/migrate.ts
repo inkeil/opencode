@@ -51,6 +51,7 @@ const keys: Record<Table, string> = {
   provider_credentials: "name",
   models: "name",
   model_profiles: "model",
+  model_code_modes: "model",
   grants: "space,model",
   plans: "name",
   billing_settings: "slot",
@@ -158,6 +159,7 @@ export async function transfer(source: Backend, target: Backend, backup: boolean
         if (
           [
             "model_profiles",
+            "model_code_modes",
             "login_providers",
             "login_identities",
             "device_sessions",

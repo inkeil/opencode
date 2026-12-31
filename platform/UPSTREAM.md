@@ -70,6 +70,8 @@ bash platform/sync-upstream.sh --from-origin --apply
 
 ## 同步后复核品牌和打包
 
+同步前后对照 `packages/core/src/flag/resolve.ts` 的发布版模型匹配规则与 `platform/client/model-order.ts`。正式版应测试自定义别名、工具能力关闭、开启与关闭 Code Mode 时的结构化搜索。桌面编译前先运行 `bun --no-env-file platform/client/native/windows/locales/apply.ts --check packages/desktop`，核对工作区账号和 Browse 适配。仅在独立副本应用这些改动。CLI 的独立构建副本另由 `workspace/project.ts` 校验项目配置与托管账号入口。
+
 品牌和构建逻辑仅放在 `platform/`。上游 Rust 桌面程序、CLI、Bun 版本和 Prism 客户端版本独立管理。上游代码不携带厂商名称、服务地址、图标或签名材料。
 
 1. 先用独立目录准备新版上游桌面运行时与 CLI。核对 [Windows 打包说明](client/native/windows/WINDOWS.md) 和 [文件清单](client/native/windows/preset.ps1)。新增依赖时更新清单，避免递归复制工具目录。核对桌面插件加载、主窗口图标和关闭流程。

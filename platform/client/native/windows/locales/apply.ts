@@ -7,7 +7,9 @@ import zh from "./zh.json"
 import client from "./client-zh.json"
 import plugins from "./plugins.json"
 import { about } from "../workspace/about"
+import { workspaceAccounts } from "../workspace/accounts"
 import { themes } from "../workspace/themes"
+import { browseRelay } from "../workspace/browse"
 import { modelErrors } from "./model-errors"
 import { providers } from "./providers"
 
@@ -93,7 +95,9 @@ for (const [id, translations] of Object.entries(plugins)) {
 await modelErrors(desktop, values.check)
 await providers(desktop, values.check)
 await themes(desktop, values.check)
+await browseRelay(desktop, values.check)
 await about(desktop, values.check)
+await workspaceAccounts(desktop, values.check)
 if (!values.check) {
   for (const [path, value] of files) {
     await mkdir(dirname(path), { recursive: true })

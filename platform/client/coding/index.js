@@ -7,9 +7,10 @@ const binary = fileURLToPath(new URL("../../../runtime/ast-grep.exe", import.met
 const text = (description) => ({ type: "string", description, minLength: 1, maxLength: 4096 })
 const pattern = text("ast-grep 语法模式，例如 fn($$$ARGS) 或 $OBJ.fetch($URL)。$A 匹配单个节点，$$$ARGS 匹配任意数量的参数")
 const guidance = [
-  "代码结构查找和批量重构优先使用可用的 ast-grep 工具。已知语言和目标路径时，第一次工具调用就用对应的结构工具，跳过预先列目录、读全文或文本搜索。路径不明时可先用 glob 定位。",
+  "代码结构查找和批量重构优先使用可用的 ast-grep 工具。已知语言和目标路径时，第一次工具调用就用对应的结构工具，跳过预先列目录、读全文或文本搜索。路径不明时可先用可用的文件查找工具定位。",
+  "即使开启 Code Mode，ast_search、ast_scan、ast_rewrite 仍是独立工具，直接调用。不要把它们写进 execute 脚本，也不要用 shell 或正则模拟语法匹配。需要组合读取、筛选或验证时可再用 execute。",
   "找调用、声明等语法模式先用 ast_search，组合条件用 ast_scan。替换模式明确时直接用 ast_rewrite 预览，例如 fn($$$ARGS) → next($$$ARGS)。传项目相对路径，.ts 用 typescript，.tsx 用 tsx。",
-  "按需读取命中位置的上下文，截断时缩小范围。预览不写文件，核实导入和同名符号后才可按任务和权限编辑。普通文本、日志、注释用 grep。语言不支持、工具不可用或模式无法定位时可换其他工具。",
+  "按需读取命中位置的上下文，截断时缩小范围。预览不写文件，核实导入和同名符号后才可按任务和权限编辑。普通文本、日志、注释用 grep，若未提供 grep 则用可用的文本搜索方式。语言不支持、工具不可用或模式无法定位时可换其他工具。",
 ].join("\n")
 const search = {
   ast_search: {

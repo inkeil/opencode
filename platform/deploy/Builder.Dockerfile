@@ -24,6 +24,8 @@ COPY platform/deploy/builder.ts /app/platform/deploy/builder.ts
 COPY platform/client /app/platform/client
 # Native templates are built once, outside this signing image.
 RUN cp /app/platform/client/native/windows/prebuilt/prism-launcher.exe /app/platform/client/native/windows/prebuilt/stamp.js tools/ \
+    && cp /app/platform/client/native/windows/prebuilt/browse.exe /app/platform/client/native/windows/prebuilt/BROWSE-LICENSE tools/ \
+    && bun --no-env-file /app/platform/client/native/windows/browse.ts --verify /opt/tools \
     && ln -s /app/platform/client/native/windows/prebuilt/workspace /opt/tools/desktop \
     && cd /opt/tools/desktop && bun --no-env-file -e 'const pkg=await Bun.file("/app/package.json").json(), files=await Bun.file("prism-workspace.json").json(); if(pkg.version!==(await Bun.file("opencode-cli.version").text()).trim() || pkg.packageManager!=="bun@"+Bun.version) throw Error("Update the pinned desktop and Bun payloads first"); for (const f of ["opencode-cli.exe","opencode-cli.version","opencode-desktop.exe","opencode-desktop.dll","i18n/zh.txt","i18n/zh.spans"]) {const h=new Bun.CryptoHasher("sha256"); for await (const chunk of Bun.file(f).stream()) h.update(chunk); if (h.digest("hex").toUpperCase()!==files[f]) throw Error("Workspace checksum mismatch: "+f)}' \
     && cd /opt \

@@ -516,6 +516,14 @@ module.exports = plugin.defineWindow((ctx) => {
     slash: { name: "prism" },
     run: openAccount,
   })
+  ctx.AddCommand({
+    id: "usage",
+    title: "查看工作区用量",
+    description: "查看本月用量、工作区预算和个人预算",
+    order: 563,
+    slash: { name: "usage" },
+    run: openAccount,
+  })
   require("./layout.js")(ctx, openAccount, () => {
     changed.Version()
     return overview || { name: state.data?.spaces.find((space) => space.id === state.initial?.space)?.name }

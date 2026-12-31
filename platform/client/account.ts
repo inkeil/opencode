@@ -11,7 +11,7 @@ export type Summary = {
   billingMode?: "internal" | "commercial"
   spaces: Space[]
   active?: Space
-  models: { name: string; price: number; profile?: Profile }[]
+  models: { name: string; price: number; profile?: Profile; codeModeEnabled?: boolean }[]
   model?: string
   info?: {
     plan: string | null

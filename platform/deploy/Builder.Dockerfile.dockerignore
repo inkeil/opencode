@@ -21,6 +21,8 @@
 !platform/client/native/rune/plugin.toml
 !platform/client/native/windows/prebuilt/prism-launcher.exe
 !platform/client/native/windows/prebuilt/stamp.js
+!platform/client/native/windows/prebuilt/browse.exe
+!platform/client/native/windows/prebuilt/BROWSE-LICENSE
 !platform/client/native/windows/prebuilt/workspace/opencode-desktop.exe
 !platform/client/native/windows/prebuilt/workspace/opencode-desktop.dll
 !platform/client/native/windows/prebuilt/workspace/opencode-cli.exe
@@ -34,5 +36,6 @@
 !platform/client/native/windows/setup.nsi
 !platform/client/native/windows/worker.ts
 !platform/client/native/windows/ast-grep.ts
+!platform/client/native/windows/browse.ts
 !platform/client/native/windows/docker-package.ts
 !platform/deploy/builder.ts

@@ -2,16 +2,20 @@
 
 在仓库根目录用 64 位 PowerShell 7.2 或更新版本运行。首次构建启动器需要与上游一致的 Rust MSVC 工具链、Visual Studio C++ 生成工具、Windows SDK 和 Bun。使用已生成的工具包时无需安装 Rust。首次准备工具还需要支持 Zstandard 和 LZMA 的 `bsdtar.exe`。工具准备示例要求 `bsdtar --version` 包含 `libzstd` 和 `liblzma`。部分 Windows 自带的 `tar.exe` 无法解压下面的 NSIS 包。遇到此情况可用 7-Zip 解压同一个已校验的归档，再核对 `makensis.exe` 的哈希。
 
-## 准备 ast-grep
+## 准备 ast-grep 和 Browse
 
-在联网准备阶段，设置好下文的 `$win` 和 `$tools` 后运行以下命令。将生成的 `ast-grep.exe` 与 `AST-GREP-LICENSE` 一并保留在工具包中。
+在联网准备阶段，设置好下文的 `$win` 和 `$tools` 后运行以下命令。`ast-grep.exe` 与 `AST-GREP-LICENSE` 放在工具目录，[Browse 0.5.4](https://github.com/anomalyco/browse/releases/tag/v0.5.4) 的 `browse.exe` 与 `BROWSE-LICENSE` 放在本仓库忽略的 `prebuilt/`。该版本支持桌面内置浏览器的 `/in-app` 连接。
 
 ```powershell
 & "$tools/bun.exe" --no-env-file "$win/ast-grep.ts" --download $tools
 & "$tools/bun.exe" --no-env-file "$win/ast-grep.ts" --verify $tools
+& "$tools/bun.exe" --no-env-file "$win/browse.ts" --download "$win/prebuilt"
+& "$tools/bun.exe" --no-env-file "$win/browse.ts" --verify "$win/prebuilt"
 ```
 
-Docker 构建镜像时执行相同的下载和校验。Windows 与 Docker 的每次打包均离线核对固定版本的 SHA-256，校验失败时停止。更新版本时同步核对安装归档、可执行文件与许可文件的摘要。工具会放在客户端 `runtime/` 下，使用时无需再联网下载。
+Docker 构建镜像时下载 ast-grep，从 `prebuilt/` 复制 Browse。离线工具包将两组文件都放进 `tools/`。Windows 与 Docker 每次打包均离线核对固定版本的 SHA-256，校验失败时停止。更新版本时同步核对安装归档、可执行文件与许可文件的摘要。两组文件都会安装到客户端 `runtime/` 下。外部浏览器如需扩展，仍需用户自行确认安装和配对。
+
+安装包包含 Browse 工具，内置浏览器还需要匹配的引擎。首次使用时如果本机没有缓存，需能访问上游下载服务。此版 Windows 桌面要求引擎修订号 79。仅当默认稳定通道返回的修订号低于 79 时，才尝试读取同一上游的开发通道清单。仍由上游代码检查版本、撤销列表和 Windows 签名。自定义下载源不会触发该回退。部署到断网环境前，请在目标环境验证引擎已就绪。
 
 ## 准备 Rust 启动器和中文工作区
 
@@ -62,14 +66,14 @@ stamp.js
 
 ```powershell
 $tools = Join-Path (Split-Path -Parent (Get-Location).Path) '.prism-win-267'
-$out = Join-Path (Split-Path -Parent (Get-Location).Path) 'OpenCode-Prism-1.0.0-windows-x64-setup.exe'
-pwsh -NoProfile -File .\platform\client\native\windows\package.ps1 -Tools $tools -Output $out -ClientVersion 1.0.0 -Channel stable -ReleasePublicKey .\release-public.pem
+$out = Join-Path (Split-Path -Parent (Get-Location).Path) 'OpenCode-Prism-1.0.1-windows-x64-setup.exe'
+pwsh -NoProfile -File .\platform\client\native\windows\package.ps1 -Tools $tools -Output $out -ClientVersion 1.0.1 -Channel stable -ReleasePublicKey .\release-public.pem
 if ($LASTEXITCODE -ne 0) { throw "打包失败，退出码 $LASTEXITCODE" }
 ```
 
 把示例路径换成管理员分发的发布公钥（PEM SPKI，RSA 2048 至 4096 位）。没有公钥时可省略 `-ReleasePublicKey` 做本机试用。这样的安装包能显示版本提示，无法下载安装更新，需要手动换成带公钥的包才能接收后续升级。
 
-`-ClientVersion` 默认 `1.0.0`，与上游桌面和 CLI 版本独立。版本格式为三段十进制数，每段 0 至 65534，同一通道发布新包必须递增。`-Channel` 取 `stable`（默认）或 `beta`。脚本读取 `desktop\opencode-cli.version`，核对 `opencode-cli.exe --version`、仓库根 `package.json` 的版本和 Bun 版本，再用通用 Rust 模板生成带版本信息、品牌图标、公开配置及更新公钥的启动器。CLI 的版本检查也会写日志，脚本为它单独设置 XDG 目录。直接运行 `package.ps1` 默认会打印并保留 `STAGE=<Tools>\build-<GUID>\stage`，可直接运行该目录的品牌主程序（默认为 `Prism.exe`）验证。`files.nsh` 与 `stage` 同级，按构建时的实际清单逐一卸载文件、移除空目录。成功后核对终端的 `OUTPUT` 和 `SHA256`。
+`-ClientVersion` 默认 `1.0.1`，与上游桌面和 CLI 版本独立。版本格式为三段十进制数，每段 0 至 65534，同一通道发布新包必须递增。`-Channel` 取 `stable`（默认）或 `beta`。脚本读取 `desktop\opencode-cli.version`，核对 `opencode-cli.exe --version`、仓库根 `package.json` 的版本和 Bun 版本，再用通用 Rust 模板生成带版本信息、品牌图标、公开配置及更新公钥的启动器。CLI 的版本检查也会写日志，脚本为它单独设置 XDG 目录。直接运行 `package.ps1` 默认会打印并保留 `STAGE=<Tools>\build-<GUID>\stage`，可直接运行该目录的品牌主程序（默认为 `Prism.exe`）验证。`files.nsh` 与 `stage` 同级，按构建时的实际清单逐一卸载文件、移除空目录。成功后核对终端的 `OUTPUT` 和 `SHA256`。
 
 `desktop` 请使用整套自编译输出或官方解压目录。`preset.ps1` 的 `Get-PrismDesktopFiles` 与 `Get-PrismClientFiles` 分别列出上游运行时和平台源码，包含 `client\oauth.ts`、账号与模型接入、原生启动器和插件。新版安装包不再带本机演示服务。请检查 `stage` 中没有服务端源码、个人账号文件、平台数据库、私钥或构建机上的配置。打包脚本不执行 Windows Authenticode 签名。每次重打包都要重新核对成品哈希。
 

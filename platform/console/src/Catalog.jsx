@@ -101,7 +101,7 @@ function ModelEditor({ row, provider, remote = "", onClose, onSaved }) {
       return
     const result = await act(
       "保存模型",
-      { ...data, ...profileData(draft), editing: row ? "1" : "0", price: String(Number(data.price)) },
+      { ...data, ...profileData(draft, match), editing: row ? "1" : "0", price: String(Number(data.price)) },
       row ? "已保存模型修改" : "模型已添加，请在「模型访问」中授权",
     )
     if (result) onSaved()
@@ -131,7 +131,7 @@ function ModelEditor({ row, provider, remote = "", onClose, onSaved }) {
                 value={selected}
                 onChange={(e) => {
                   select(e.target.value)
-                  if (!draft.manual) setDraft({})
+                  setDraft(draft.manual ? { ...draft, codeMode: "auto" } : {})
                 }}
               >
                 <option value="">请选择供应商</option>
@@ -155,7 +155,7 @@ function ModelEditor({ row, provider, remote = "", onClose, onSaved }) {
                 onChange={(e) => {
                   const id = e.target.value.trim()
                   setUpstream(e.target.value)
-                  if (id !== upstream.trim() && !draft.manual) setDraft({})
+                  if (id !== upstream.trim()) setDraft(draft.manual ? { ...draft, codeMode: "auto" } : {})
                   if (!row && !custom) setAlias(id ? aliasFor(id, used) : "")
                 }}
               />
@@ -182,6 +182,7 @@ function ModelEditor({ row, provider, remote = "", onClose, onSaved }) {
           {duplicate && <Notice tone="red">别名已存在，请修改别名或从目录编辑已有模型。</Notice>}
           <ProfileSettings
             draft={draft}
+            remote={upstream.trim()}
             onChange={(next) => {
               changed.current = true
               setDraft(next)
@@ -443,6 +444,8 @@ function Directory({ providers, open, related, onRemoved, access, filter, onFilt
                           </div>
                           <ProfileSummary
                             profile={row.profile}
+                            codeMode={row.codeMode}
+                            remote={row.remote}
                             manual={row.profileMode === "manual"}
                             source={row.profileSource}
                             pinned={row.profilePinned}
@@ -904,11 +907,11 @@ function ImportModels({ row, onClose }) {
       }))
     )
       return
-    const models = selection.map(({ remote, name, price, draft }) => ({
+    const models = selection.map(({ remote, name, price, draft }, index) => ({
       remote,
       name,
       price: String(Number(price)),
-      ...profileData(draft),
+      ...profileData(draft, lookup.matches[index]),
     }))
     const saved = await act(
       "批量导入模型",
@@ -971,7 +974,7 @@ function ImportModels({ row, onClose }) {
                     <td>
                       <span className="text-slate-500 sm:hidden">上游 ID　</span>
                       <code>{x.remote}</code>
-                      <BatchPreview draft={x.draft} match={lookup.matches?.[index]} />
+                      <BatchPreview draft={x.draft} remote={x.remote} match={lookup.matches?.[index]} />
                     </td>
                     <td className="sm:min-w-44 max-sm:row-start-2 max-sm:min-w-0">
                       <span className="mb-1 block text-xs text-slate-500 sm:hidden">模型别名</span>

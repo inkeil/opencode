@@ -113,6 +113,8 @@ pub fn localized(failure: Option<&StepError>, fallback: &str) -> Option<String> 
             NETWORK
         }
         _ => match (kind, status) {
+            ("provider.free-limit" | "provider.go-limit" | "provider.go-access", _) => QUOTA,
+            ("provider.go-active", _) => MODEL,
             (_, Some(408 | 504)) => TIMEOUT,
             (_, Some(429)) => LIMIT,
             (_, Some(402)) => QUOTA,

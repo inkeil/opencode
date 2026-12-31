@@ -22,3 +22,27 @@ export function priority(model: string, url?: string | null) {
   if (endpoint && hosts.has(endpoint.hostname)) return 0
   return family.test(model) ? 0 : 1
 }
+
+export type CodeMode = "auto" | "on" | "off"
+
+// Mirror the release rules for custom providers in packages/core/src/flag/resolve.ts.
+// Only the gateway knows the real upstream ID. Never infer support from a display alias.
+const codeModeModels = [
+  [
+    /(?:^|-)(?:claude(?=-|\d|$)|(?:opus|sonnet|haiku)(?=-|$)|fable-?\d)/,
+    /(?:^|-)(?:claude|opus|sonnet|haiku)-?(?:[1-3](?!\d)|instant)/,
+  ],
+  [/(?:^|-)gpt(?=-|\d|$)/, /(?:^|-)(?:(?:chat)?gpt-?[1-4](?!\d)|(?:oss|4o)(?=-|$))/],
+  [/(?:^|-)(?:kimi(?=-|k\d|$)|k[3-9](?=-|p\d|$))/, /(?:^|-)(?:kimi-?)?k[12]/],
+  [/(?:^|-)minimax(?=-|m\d|$)/, /(?:^|-)(?:minimax-?)?m-?[12]/],
+  [/(?:^|-)glm(?=-|\d|$)/, /(?:^|-)glm-?[1-4](?!\d)/],
+  [/(?:^|-)deepseek(?=-|[vr]\d|$)/, /(?:^|-)(?:deepseek-?(?:v?[1-3](?!\d)|(?:chat|reasoner)(?=-|$))|r1)/],
+]
+
+export function codeModeEnabled(remote: string, tools: boolean, mode: CodeMode = "auto") {
+  if (!tools || mode === "off") return false
+  if (mode === "on") return true
+  const id = remote.toLowerCase().replace(/[^a-z0-9]+/g, "-")
+  const match = codeModeModels.find(([pattern]) => pattern.test(id))
+  return !!match && !match[1].test(id)
+}

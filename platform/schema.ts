@@ -67,6 +67,7 @@ create table if not exists provider_credentials(
 );
 create table if not exists models(name text primary key,provider text references providers,remote text,price integer,enabled integer);
 create table if not exists model_profiles(model text primary key references models(name) on delete cascade,source text,profile text not null);
+create table if not exists model_code_modes(model text primary key references models(name) on delete cascade,mode text not null check(mode in ('on','off')));
 create table if not exists grants(space integer references spaces,model text references models,primary key(space,model));
 create index if not exists models_provider on models(provider);
 create index if not exists grants_model on grants(model);
@@ -102,6 +103,7 @@ export const tables = [
   "provider_credentials",
   "models",
   "model_profiles",
+  "model_code_modes",
   "grants",
   "plans",
   "billing_settings",

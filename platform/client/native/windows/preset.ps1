@@ -209,3 +209,13 @@ function Get-PrismAstGrepFiles([string]$Tools) {
     if ($LASTEXITCODE) { throw 'ast-grep 工具校验失败。' }
     'ast-grep.exe','AST-GREP-LICENSE'
 }
+
+function Get-PrismBrowseFiles([string]$Tools) {
+    # The source tree has prebuilt templates. Offline ZIPs carry only the verified pair under tools/.
+    $dir = Join-Path $PSScriptRoot 'prebuilt'
+    if (!(Test-Path -LiteralPath $dir -PathType Container)) { $dir = $Tools }
+    & "$Tools\bun.exe" --no-env-file "$PSScriptRoot\browse.ts" --verify $dir
+    if ($LASTEXITCODE) { throw 'Browse 工具校验失败。' }
+    Join-Path $dir 'browse.exe'
+    Join-Path $dir 'BROWSE-LICENSE'
+}

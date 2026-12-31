@@ -24,7 +24,7 @@ function Add-PrismKitFile([string]$Root, [string]$Relative, [string]$Name) {
 foreach ($item in 'Build.ps1','Build.cmd','README.md') {
     Add-PrismKitFile "$PSScriptRoot\kit" $item $item
 }
-foreach ($item in 'package.ps1','publish.ps1','preset.ps1','ast-grep.ts','setup.nsi','worker.ps1','worker.ts','Initialize-Worker.ps1') {
+foreach ($item in 'package.ps1','publish.ps1','preset.ps1','ast-grep.ts','browse.ts','setup.nsi','worker.ps1','worker.ts','Initialize-Worker.ps1') {
     Add-PrismKitFile $PSScriptRoot $item "platform/client/native/windows/$item"
 }
 foreach ($item in @('release.ts') + @(Get-PrismClientFiles)) {
@@ -40,6 +40,10 @@ foreach ($item in 'bun.exe','BUN-LICENSE.md','prism.ico','prism-launcher.exe','s
 }
 foreach ($item in Get-PrismAstGrepFiles $Tools) {
     Add-PrismKitFile $Tools $item "tools/$item"
+}
+foreach ($path in Get-PrismBrowseFiles $Tools) {
+    $item = [IO.Path]::GetFileName($path)
+    Add-PrismKitFile ([IO.Path]::GetDirectoryName($path)) $item "tools/$item"
 }
 $nsis = Join-Path $Tools 'nsis'
 foreach ($item in 'makensis.exe','Bin\makensis.exe','Bin\zlib1.dll','COPYING','Stubs\uninst',

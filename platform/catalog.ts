@@ -2,7 +2,7 @@ import { fail, log, rows, run } from "./store"
 import { saveProvider } from "./provider"
 import { match, manual, resolve, type Route } from "./profile"
 import type { BillingMode } from "./billing"
-import { priority } from "./client/model-order"
+import { codeModeEnabled, priority, type CodeMode } from "./client/model-order"
 
 type Input = Record<string, unknown>
 
@@ -24,10 +24,13 @@ type RecordRow = Route & {
   grantCount: number
   source: string | null
   snapshot: string | null
+  codeMode: CodeMode
 }
-const columns = "m.name,m.provider,m.remote,m.enabled,m.price,p.slot,c.url,mp.profile as snapshot,mp.source"
+const columns = `m.name,m.provider,m.remote,m.enabled,m.price,p.slot,c.url,mp.profile as snapshot,mp.source,
+  coalesce(cm.mode,'auto') as "codeMode"`
 const joins = `from models m join providers p on p.name=m.provider
-  left join provider_credentials c on c.name=p.name left join model_profiles mp on mp.model=m.name`
+  left join provider_credentials c on c.name=p.name left join model_profiles mp on mp.model=m.name
+  left join model_code_modes cm on cm.model=m.name`
 
 // Rank before projecting member-visible fields. Never expose private routes to aid sorting.
 function ordered<T extends { name: string; remote: string; provider: string; url: string | null }>(entries: T[]) {
@@ -54,8 +57,8 @@ export async function catalog() {
   const entries = await rows<RecordRow>(`select ${columns},
     (select count(*) from grants g where g.model=m.name) "grantCount" ${joins} order by m.name`)
   return ordered(entries).map((row) => {
-    const { name, provider, remote, enabled, price, grantCount } = row
-    return { name, provider, remote, enabled, price, grantCount, ...resolve(row) }
+    const { name, provider, remote, enabled, price, grantCount, codeMode } = row
+    return { name, provider, remote, enabled, price, grantCount, codeMode, ...resolve(row) }
   })
 }
 
@@ -68,7 +71,15 @@ export async function workspaceModels(space: number, billingMode: BillingMode) {
     +(billingMode === "internal"),
     Date.now(),
   )
-  return ordered(entries).map((row) => ({ name: row.name, price: row.price, profile: resolve(row).profile }))
+  return ordered(entries).map((row) => {
+    const { profile } = resolve(row)
+    return {
+      name: row.name,
+      price: row.price,
+      profile,
+      codeModeEnabled: codeModeEnabled(row.remote, profile.tools, row.codeMode),
+    }
+  })
 }
 
 async function route(name: unknown) {
@@ -94,9 +105,28 @@ async function saveModel(target: Route, data: Input, create: boolean) {
   if (!/^[\w.-]+$/.test(name)) fail(400, "模型别名仅限英文、数字、点、下划线和短横线")
   if (typeof data.price !== "string" || !/^\d+$/.test(data.price) || +data.price < 1 || +data.price > 100000000)
     fail(400, "模型单价应为 1 至 100000000 的整数")
-  const [found] = await rows("select provider,remote from models where name=?", name)
+  const [found] = await rows<RecordRow>(`select ${columns} ${joins} where m.name=?`, name)
   if ((create || data.editing === "0") && found) fail(409, "模型别名已存在，请修改别名或从目录编辑")
   if (!create && data.editing === "1" && !found) fail(404, "模型已删除，请刷新目录")
+  // Legacy consoles omit these fields. Keep overrides for the same route only.
+  const same = found && found.provider === provider && found.remote === remote
+  const codeMode = data.codeMode === undefined ? (same ? found.codeMode : "auto") : data.codeMode
+  if (codeMode !== "auto" && codeMode !== "on" && codeMode !== "off") fail(400, "请选择有效的 Code Mode 设置")
+  const mode = data.profileMode === undefined ? "auto" : data.profileMode
+  if (mode !== "auto" && mode !== "manual") fail(400, "请选择自动匹配或手动设置")
+  const keep = same && data.profileMode === undefined
+  const pinned = mode === "auto" && data.profileSource != null && data.profileSource !== ""
+  const choice =
+    mode === "manual"
+      ? { source: null, profile: manual(data.profile) }
+      : pinned
+        ? match(target, remote).candidates.find((item) => item.source === data.profileSource)
+        : undefined
+  if (pinned && !choice) fail(400, "所选能力来源与模型不匹配，请重新选择")
+  if (codeMode === "on") {
+    const profile = keep ? resolve(found).profile : (choice?.profile ?? match(target, remote).profile)
+    if (!profile.tools) fail(400, "开启 Code Mode 需要模型支持工具调用")
+  }
   await run(
     "insert into models values(?,?,?,?,?) on conflict(name) do update set provider=excluded.provider,remote=excluded.remote,price=excluded.price,enabled=excluded.enabled",
     name,
@@ -105,20 +135,19 @@ async function saveModel(target: Route, data: Input, create: boolean) {
     +data.price,
     create ? 1 : enabled(data.enabled),
   )
-  // Legacy consoles omit profileMode. Preserve any override when only price/status changes.
-  if (data.profileMode === undefined && (!found || (found.provider === provider && found.remote === remote)))
-    return name
-  const mode = data.profileMode === undefined ? "auto" : data.profileMode
-  if (mode !== "auto" && mode !== "manual") fail(400, "请选择自动匹配或手动设置")
-  if (mode === "auto" && (data.profileSource == null || data.profileSource === "")) {
-    await run("delete from model_profiles where model=?", name)
+  if (codeMode === "auto" && found && found.codeMode !== "auto")
+    await run("delete from model_code_modes where model=?", name)
+  if (codeMode !== "auto" && codeMode !== found?.codeMode)
+    await run(
+      "insert into model_code_modes(model,mode) values(?,?) on conflict(model) do update set mode=excluded.mode",
+      name,
+      codeMode,
+    )
+  if (keep) return name
+  if (!choice) {
+    if (found?.snapshot) await run("delete from model_profiles where model=?", name)
     return name
   }
-  const choice =
-    mode === "manual"
-      ? { source: null, profile: manual(data.profile) }
-      : match(target, remote).candidates.find((item) => item.source === data.profileSource)
-  if (!choice) fail(400, "所选能力来源与模型不匹配，请重新选择")
   await run(
     `insert into model_profiles(model,source,profile) values(?,?,?)
     on conflict(model) do update set source=excluded.source,profile=excluded.profile`,

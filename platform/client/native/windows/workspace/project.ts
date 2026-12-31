@@ -14,11 +14,11 @@ export async function applyProject(root: string) {
     throw Error("项目配置补丁只能用于独立构建副本。")
   }
   const files = new Map<string, string>()
-  async function patch(name: string, changes: Change[]) {
+  async function patch(name: string, changes: Change[], marker = header) {
     const file = join(packages, name)
     const original = await Bun.file(file).text()
     let code = original.replaceAll("\r\n", "\n")
-    if (code.startsWith(header + "\n")) {
+    if (code.startsWith(marker + "\n")) {
       if (changes.every(([, after]) => code.includes(after))) return
       throw Error("项目配置补丁不完整，请使用全新的构建目录。" + name)
     }
@@ -27,9 +27,15 @@ export async function applyProject(root: string) {
       if (parts.length !== 2) throw Error("请检查上游项目配置实现 " + name + " → " + before)
       code = parts.join(after)
     }
-    const text = header + "\n" + code
+    const text = marker + "\n" + code
     files.set(file, original.includes("\r\n") ? text.replaceAll("\n", "\r\n") : text)
   }
+
+  // The managed CLI must not load Console credentials, remote policies or
+  // skills into a Prism workspace, even if an earlier build saved a login.
+  await patch("core/src/plugin/provider/opencode.ts", [
+    ['  effect: Effect.fn(function* (ctx) {', '  effect: Effect.fn(function* (ctx) {\n    if (process.env.PRISM_MANAGED_WORKSPACE === "1") return'],
+  ], "// Prism workspace account policy")
 
   await patch("core/src/config/discovery.ts", [
     ['".opencode", ...names.toReversed()', "...PrismProject.dirs.toReversed(), ...PrismProject.names.toReversed()"],
