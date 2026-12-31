@@ -32,6 +32,25 @@ fn process_allows_browse() -> bool {`
 // The CLI registers its local MCP directly. Never forward this workspace's
 // browser to other servers opened in the same desktop process.
 const changes = [
+  // CreateFileW in the CEF sandbox ACL walk needs a verbatim path for long
+  // profile names. Extend only the private staging path. Don't resolve links,
+  // change the installed location, or touch Rune's persistent directory root.
+  ["crates/browser-pane/src/prefetch/install.rs",
+    "fn staging_path(parent: &Path, tag: &str) -> PathBuf {\n    parent.join(",
+    String.raw`fn staging_path(parent: &Path, tag: &str) -> PathBuf {
+    #[cfg(windows)]
+    let extended = std::path::absolute(parent).ok().filter(|_| parent.is_absolute()).and_then(|dir| {
+        use std::path::{Component, Prefix};
+        if !matches!(dir.components().next(), Some(Component::Prefix(p)) if matches!(p.kind(), Prefix::Disk(_))) {
+            return None;
+        }
+        let mut raw = std::ffi::OsString::from(r"\\?\");
+        raw.push(dir.as_os_str());
+        Some(PathBuf::from(raw))
+    });
+    #[cfg(windows)]
+    let parent = extended.as_deref().unwrap_or(parent);
+    parent.join(`],
   // Revision 79 landed on upstream dev before the stable Windows engine.
   // Reuse the upstream manifest parser, revocations and Authenticode checks.
   // Keep source overrides and later engine revisions unchanged.

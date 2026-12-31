@@ -230,7 +230,7 @@ export default function ClientBuild({
   onVersions,
 }) {
   const { call, confirm, toast } = useConsole()
-  const [version, setVersion] = useState("1.0.1")
+  const [version, setVersion] = useState("1.0.2")
   const [channel, setChannel] = useState("stable")
   const [queue, setQueue] = useState(null)
   const [pending, setPending] = useState("")
@@ -383,7 +383,7 @@ export default function ClientBuild({
                   className="font-mono"
                   value={version}
                   maxLength={17}
-                  placeholder="1.0.1"
+                  placeholder="1.0.2"
                   autoComplete="off"
                   onChange={(e) => setVersion(e.target.value.trim())}
                 />
