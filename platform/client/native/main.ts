@@ -349,7 +349,7 @@ async function showWorkspace(service: Service) {
     port: 0,
     development: false,
     idleTimeout: 120,
-    maxRequestBodySize: 16384,
+    maxRequestBodySize: 400 * 1024, // A 64 KiB Markdown document plus JSON escaping and form fields.
     async fetch(req, server) {
       if (
         req.method !== "POST" ||
@@ -377,7 +377,7 @@ async function showWorkspace(service: Service) {
         return Response.json(state.next || state.returning ? {} : service.overview ?? {}, { headers: { "Cache-Control": "no-store" } })
       // Closing the account dialog does not cancel its poll. Let the next panel
       // load after it finishes, but never queue an edit, install or sign-out.
-      if (input.action === "status" || input.action === "skills") {
+      if (input.action === "status" || input.action === "skills" || input.action === "center-list") {
         while (busy && !req.signal.aborted) await busy
       }
       if (req.signal.aborted || app?.exitCode != null) return new Response(null, { status: 204 })
@@ -390,8 +390,12 @@ async function showWorkspace(service: Service) {
           if (!service.personal) return result(undefined, "此工作区暂不支持个人模型")
           return Response.json(await service.personal.handle(input), { headers: { "Cache-Control": "no-store" } })
         }
+        if (typeof input.action === "string" && input.action.startsWith("center-")) {
+          if (!service.center) throw new ClientError("当前工作区不支持智能体中心")
+          return Response.json(await service.center.handle(input), { headers: { "Cache-Control": "no-store" } })
+        }
         if (["skills", "skill-preview", "skill-install", "skill-remove"].includes(input.action)) {
-          if (!service.skills) throw new ClientError("当前工作区不支持技能中心")
+          if (!service.skills) throw new ClientError("当前工作区不支持团队技能")
           return Response.json(await service.skills.handle(input), { headers: { "Cache-Control": "no-store" } })
         }
         const data = await account(input)
@@ -417,6 +421,7 @@ async function showWorkspace(service: Service) {
     await Bun.write(join(plugin, "plugin.toml"), Bun.file(join(import.meta.dir, "rune/plugin.toml")))
     await Bun.write(join(plugin, "layout.js"), Bun.file(join(import.meta.dir, "rune/layout.js")))
     await Bun.write(join(plugin, "personal.js"), Bun.file(join(import.meta.dir, "rune/personal.js")))
+    await Bun.write(join(plugin, "center.js"), Bun.file(join(import.meta.dir, "rune/center.js")))
     const script = await Bun.file(join(import.meta.dir, "rune/init.js")).text()
     await Bun.write(join(plugin, "init.js"), script.replace("__PRISM_ENDPOINT__", bridge.url.origin + "/account").replace("__PRISM_KEY__", key))
     if (service.env.RUNE_DIRS_ROOT) prepareLayout(service.env.RUNE_DIRS_ROOT)

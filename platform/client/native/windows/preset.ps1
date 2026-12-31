@@ -199,6 +199,7 @@ function Get-PrismDesktopFiles([string]$Desktop) {
 function Get-PrismClientFiles {
     'client\account.ts','client\oauth.ts','client\opencode.ts','client\variants\index.js','client\office\index.js'
     'client\skills.ts','client\coding\index.js'
+    'client\center.ts','client\native\rune\center.js'
     'client\personal.ts','client\model-order.ts','client\model-response.ts','client\native\rune\personal.js'
     'client\native\main.ts','client\native\layout.ts'
     'client\native\rune\init.js','client\native\rune\layout.js','client\native\rune\plugin.toml'
