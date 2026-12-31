@@ -1,8 +1,8 @@
 id = "prism"
 name = "工作区与用量"
-version = "1.7.0"
+version = "1.8.0"
 contract = "1.22"
-description = "项目导航与快捷操作、布局偏好、历史对话检索、工作区与个人模型、账号和用量、智能体中心、技能与自定义指令"
+description = "项目导航与快捷操作、布局偏好、历史对话问答与来源定位、工作区与个人模型、账号和用量、智能体中心、技能与自定义指令"
 entry = "init.js"
 capabilities = ["network"]
 

@@ -422,10 +422,9 @@ async function showWorkspace(service: Service) {
   })
   try {
     mkdirSync(plugin)
-    await Bun.write(join(plugin, "plugin.toml"), Bun.file(join(import.meta.dir, "rune/plugin.toml")))
-    await Bun.write(join(plugin, "layout.js"), Bun.file(join(import.meta.dir, "rune/layout.js")))
-    await Bun.write(join(plugin, "personal.js"), Bun.file(join(import.meta.dir, "rune/personal.js")))
-    await Bun.write(join(plugin, "center.js"), Bun.file(join(import.meta.dir, "rune/center.js")))
+    for (const file of ["plugin.toml", "layout.js", "personal.js", "center.js", "history.js"]) {
+      await Bun.write(join(plugin, file), Bun.file(join(import.meta.dir, "rune", file)))
+    }
     const script = await Bun.file(join(import.meta.dir, "rune/init.js")).text()
     await Bun.write(join(plugin, "init.js"), script.replace("__PRISM_ENDPOINT__", bridge.url.origin + "/account").replace("__PRISM_KEY__", key))
     if (service.env.RUNE_DIRS_ROOT) prepareLayout(service.env.RUNE_DIRS_ROOT)

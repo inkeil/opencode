@@ -13,9 +13,11 @@
 !platform/client/model-order.ts
 !platform/client/native/rune/personal.js
 !platform/client/native/rune/center.js
+!platform/client/native/rune/history.js
 !platform/client/coding/index.js
 !platform/client/office/index.js
 !platform/client/history/index.js
+!platform/client/history/topic.js
 !platform/client/variants/index.js
 !platform/client/native/main.ts
 !platform/client/native/layout.ts

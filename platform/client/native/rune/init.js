@@ -514,6 +514,10 @@ module.exports = plugin.defineWindow((ctx) => {
     slash: { name: "usage" },
     run: openAccount,
   })
+  require("./history.js")(ctx, () => {
+    changed.Version()
+    return history.scope
+  })
   require("./layout.js")(ctx, openAccount, () => {
     changed.Version()
     const info = overview || { name: state.data?.spaces.find((space) => space.id === state.initial?.space)?.name }

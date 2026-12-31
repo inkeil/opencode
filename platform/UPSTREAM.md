@@ -43,6 +43,7 @@ Prism 的 Windows 发布版本由 `client/native/windows/package.ps1` 的 `Clien
 2. [首次布局](client/native/layout.ts) 只在 Prism 的 `RUNE_DIRS_ROOT` 生效。新工作区走 Rune 首次导入，旧工作区按已知存储版本合并导航设置并写入一次性标记。升级 Rune 时核对 `settings.v3`、`layout`、存储迁移版本和 `opencode-storage` 的 `boot_record.rs::unstamp`。遇到未知版本或锁定时跳过。复测新旧配置、已打开的标签和草稿、手动改回列表后重启，避免覆盖个人偏好。
 3. [办公助手](client/office/index.js) 使用 `agent.transform` 提供指令，桌面启动配置声明主智能体。检查 `Composer.Agent/SetAgent` 与 CLI 智能体目录一致，在同一对话按 Build → 办公 → Build 切换，验证办公指令激活、撤销以及新对话隔离。保留模型和权限规则。核对 [Windows 打包清单](client/native/windows/package.ps1) 包含档位、办公、代码、历史检索插件及布局文件。
 4. [历史对话检索](client/history/index.js) 通过 `tool.transform` 限制原生 `opencode_session_search` 与 `opencode_session_read` 的范围。升级后用两个项目复测直接工具和 Code Mode，确认显式目录、会话 ID 和 `scope: "all"` 都不能越过项目设置。核对核心 `session/search-index.ts` 的索引版本和 SQL 哈希，确保分词变化会触发已有索引重建。重建工作区 CLI 后验证中文短词及中英混排。
+5. 核对 Rune 发送的 `@session:ses_…`、`prompt` 和 `context` 钩子中的用户消息元数据。连续排队两次不同会话选择，再发送普通问题，检查检索范围逐轮切换。[回答来源](client/native/rune/history.js) 依赖 `session.message.footer` 提供首条助手消息 ID 和步数，从原生消息分页读取工具元数据 `prismHistory`，包括 Code Mode 内层的 `toolCalls`。复测多步问答、重启后来源定位和切换项目范围。
 
 ## 复核登录与打包
 
