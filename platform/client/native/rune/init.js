@@ -235,7 +235,7 @@ module.exports = plugin.defineWindow((ctx) => {
     // Poll only while this panel is visible. Opening or refreshing always fetches current server policy.
     async function refresh() {
       if (view !== accountView || state.leaving || !dialog.IsOpen("account")) return
-      if (state.data && !state.error && !skills.pending) await request({ action: "status" })
+      if (state.data && !state.error && !center.busy()) await request({ action: "status" })
       task.delay(15, refresh)
     }
     task.delay(15, refresh)
@@ -272,7 +272,6 @@ module.exports = plugin.defineWindow((ctx) => {
       if (!state.leaving) task.delay(2, followWorkspace)
     }
   }
-  const skillPage = ctx.id + ".skill-center"
   const skills = { list: [], filter: "all", pending: "startup", error: "", notice: "", detail: null, content: "", removing: false }
   const query = ctx.CreateEditor("")
   const skillChanged = ctx.CreateSignal()
@@ -314,31 +313,16 @@ module.exports = plugin.defineWindow((ctx) => {
       if (!Array.isArray(result.skills)) throw Error("invalid")
       skills.list = result.skills
       const message = action === "skill-remove" ? "已卸载" : item?.installed ? "已更新" : "已安装"
-      skills.notice = [item && message + "「" + item.name + "」，重新打开工作区后生效。", result.notice].filter(Boolean).join("\n")
+      skills.notice = [item && message + "「" + item.name + "」。如果对话中的技能列表未刷新，请重新打开工作区。", result.notice].filter(Boolean).join("\n")
       showList()
     } catch {
       skills.error = action === "skills" ? "无法连接客户端，请刷新重试。" : "无法获取客户端响应，请返回技能列表刷新并确认安装状态。"
     } finally {
       skills.pending = ""
       skillChanged.Fire()
+      task.defer(center.start)
     }
   }
-
-  function openSkills() {
-    layout.OpenSettings("skill-center")
-  }
-
-  // The settings sidebar also opens this page directly. Load on entry, never on render.
-  function enterSkills(route) {
-    if (route.kind !== "settings" || route.settingsPage !== skillPage || skills.pending) return
-    query.SetText("")
-    skills.filter = "all"
-    skills.list = []
-    showList()
-    return loadSkills("skills")
-  }
-  const app = ctx.GetService("App")
-  app.RouteChanged.Connect(enterSkills)
 
   const changeAvailable = (item) => item.installed && !item.unavailable &&
     (item.installed.sha256 !== item.sha256 || item.installed.version !== item.version)
@@ -477,37 +461,20 @@ module.exports = plugin.defineWindow((ctx) => {
     ]
   }
 
-  ctx.AddSettingsPage({
-    id: "skill-center",
-    title: "技能中心",
-    icon: "graduation-cap",
-    description: "技能仅安装到本机当前工作区，重新打开工作区后生效。",
-    renderActions: () => {
-      skillChanged.Version()
-      if (skills.detail) return null
-      return ui.button({
-        key: "refresh", text: "刷新", icon: "refresh", variant: "ghost-muted",
-        disabled: !!skills.pending, loading: !!skills.pending, onPress: () => loadSkills("skills"),
-      })
+  const center = require("./center.js")(ctx, call, skillChanged, {
+    state: skills,
+    refresh: () => {
+      query.SetText("")
+      skills.filter = "all"
+      showList()
+      return loadSkills("skills")
     },
-    render: () => {
-      skillChanged.Version()
-      const busy = !!skills.pending
-      return ui.col({ key: "skills", w: "full", gap: 16 }, [
-        ...(skills.error ? [warning(skills.error)] : []),
-        ...(skills.detail ? skillDetail(skills.detail, busy) : skillList(busy)),
-      ])
-    },
+    reload: () => loadSkills("skills"),
+    render: () => [
+      ...(skills.error ? [warning(skills.error)] : []),
+      ...(skills.detail ? skillDetail(skills.detail, !!skills.pending) : skillList(!!skills.pending)),
+    ],
   })
-  ctx.AddCommand({
-    id: "skill-center",
-    title: "技能中心",
-    description: "按需安装、更新或卸载当前工作区的技能",
-    order: 562,
-    slash: { name: "prism-skills" },
-    run: openSkills,
-  })
-
   ctx.AddCommand({
     id: "account",
     title: "工作区与用量",
@@ -529,6 +496,6 @@ module.exports = plugin.defineWindow((ctx) => {
     await request({ action: "status" })
     skills.pending = ""
     task.defer(followWorkspace)
-    return enterSkills(app.Route())
+    return center.start()
   })
 })

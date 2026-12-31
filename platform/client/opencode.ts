@@ -4,6 +4,7 @@ import { join } from "node:path"
 import { pathToFileURL } from "node:url"
 import type { Profile } from "../profile"
 import { type Account, ClientError, ensureAccess, origin, request, requireModel, type Summary } from "./account"
+import { agentCenter, prepareCenter } from "./center"
 import { skillCenter } from "./skills"
 import { personalModels, type PersonalModel } from "./personal"
 import { clientFailure } from "./model-response"
@@ -92,6 +93,7 @@ export async function connect(account: Account, data: Summary, desktop?: { home:
     .digest("hex")
   const root = join(desktop?.home ?? join(homedir(), ".prism"), "profiles", profile)
   mkdirSync(root, { recursive: true, mode: 0o700 })
+  if (desktop) prepareCenter(root)
   const skills = desktop ? skillCenter(root, active.space) : undefined
   // The settings page follows the workspace poll even when the catalog is
   // unchanged or a running turn prevents rewriting it. Never authorize a call
@@ -182,6 +184,7 @@ export async function connect(account: Account, data: Summary, desktop?: { home:
   const config = {
     plugins: (desktop ? ["variants", "office", "coding"] : ["variants"]).map((id) => pathToFileURL(join(import.meta.dir, id)).href),
     skills: skills ? [skills.directory] : undefined,
+    experimental: desktop ? { project_overlay: true } : undefined,
     agents: desktop ? { "prism-office": { mode: "primary", description: "办公助手 · 文稿、表格和会议纪要" } } : undefined,
     policies: [
       { action: "provider.use", resource: "*", effect: "deny" },
@@ -286,6 +289,25 @@ export async function connect(account: Account, data: Summary, desktop?: { home:
       close,
       sync,
       skills,
+      center: skills && agentCenter(root, {
+        installed: skills.installed,
+        models() {
+          // Match the active native catalog, including deferred changes and personal model IDs.
+          const config: { providers: Record<string, { models: Record<string, { name: string }> }> } = JSON.parse(current)
+          return Object.entries(config.providers).flatMap(([provider, entry]) =>
+            Object.entries(entry.models).map(([id, item]) => ({ id: provider + "/" + id, name: item.name })),
+          )
+        },
+        async projects() {
+          const res = await fetch(new URL("/api/project", ready), {
+            headers: { authorization: "Basic " + btoa("opencode:" + password) },
+            redirect: "error",
+            signal: AbortSignal.timeout(3000),
+          })
+          if (!res.ok) throw new ClientError("无法读取本机项目")
+          return res.json()
+        },
+      }),
       get overview() {
         if (closed || origin !== endpoint || internal === undefined) return
         return { name: workspace?.name, internal, calls: usage?.calls, balance: usage?.balance, expires: usage?.expires }

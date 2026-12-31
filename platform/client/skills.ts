@@ -62,14 +62,7 @@ export function skillCenter(root: string, space: number) {
     return parse(id, readFileSync(file, "utf8"))
   }
 
-  async function list() {
-    const notices: string[] = []
-    const catalog = await request<{ skills: Skill[] }>("技能列表", { space }, current())
-      .then((result) => result.skills.map(metadata))
-      .catch((err) => {
-        notices.push("暂时无法读取网关目录，仅显示本机已安装技能。" + (err instanceof ClientError ? err.message : ""))
-        return []
-      })
+  function installed(notices: string[]) {
     ensureDirectory()
     const local = new Map<string, Skill>()
     for (const file of readdirSync(directory)) {
@@ -82,6 +75,18 @@ export function skillCenter(root: string, space: number) {
         notices.push("本机技能 " + id + " 异常，未覆盖或删除。")
       }
     }
+    return local
+  }
+
+  async function list() {
+    const notices: string[] = []
+    const catalog = await request<{ skills: Skill[] }>("技能列表", { space }, current())
+      .then((result) => result.skills.map(metadata))
+      .catch((err) => {
+        notices.push("暂时无法读取网关目录，仅显示本机已安装技能。" + (err instanceof ClientError ? err.message : ""))
+        return []
+      })
+    const local = installed(notices)
     const skills = catalog.map((skill) => {
       const installed = local.get(skill.id)
       local.delete(skill.id)
@@ -127,5 +132,9 @@ export function skillCenter(root: string, space: number) {
     preview = undefined
     return list()
   }
-  return { directory, handle }
+  return {
+    directory,
+    handle,
+    installed: () => [...installed([]).values()].map((item) => ({ id: "prism-" + item.id, name: item.name })),
+  }
 }
