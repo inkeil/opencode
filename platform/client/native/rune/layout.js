@@ -304,6 +304,11 @@ module.exports = function layout(ctx, openAccount, workspace, policy = () => ({}
     description: "完整侧栏增加项目选择和命令面板。代码模式提供终端，办公模式提供最近对话。",
   }
   const scheme = { id: "prism-scheme", title: "外观模式" }
+  const search = {
+    id: "prism-history",
+    title: "AI 历史对话检索",
+    description: "索引保存在本机。此设置仅限制 AI 检索工具，结果会发给当前模型。更改立即生效。",
+  }
   const links = [
     ["general#settings-new-session-start", "新对话启动位置"],
     ["general#settings-navigation-mode", "会话列表与标签页"],
@@ -313,9 +318,10 @@ module.exports = function layout(ctx, openAccount, workspace, policy = () => ({}
     id: settings,
     title: "工作区布局",
     icon: "cube",
-    entries: [mode, ...rows.map(({ id, title }) => ({ id, title })), scheme],
+    entries: [mode, ...rows.map(({ id, title }) => ({ id, title })), scheme, search],
     render: () => {
       const prefsNow = prefs.Get()
+      const { history, saveHistory } = workspace()
       theme.Changed.Version()
       return ui.col({ w: "full", gap: 16 }, [
         ui.settingsList({ key: "display" }, [
@@ -359,6 +365,27 @@ module.exports = function layout(ctx, openAccount, workspace, policy = () => ({}
             }),
           ),
         ]),
+        ui.settingsList({ key: "history" }, [
+          ui.settingsRow(
+            search,
+            ui.select({
+              key: "history-scope",
+              label: search.title,
+              value: history.scope,
+              placeholder: "正在读取…",
+              disabled: !history.scope || !!history.pending,
+              options: [
+                { value: "project", label: "仅当前项目" },
+                { value: "workspace", label: "整个工作区" },
+                { value: "off", label: "关闭" },
+              ],
+              onChange: (e) => saveHistory(e.value),
+            }),
+          ),
+        ]),
+        ...(history.error ? [ui.text(history.error, {
+          key: "history-error", role: "status", color: "status-danger", size: 12, lineHeight: 18, wrap: true,
+        })] : []),
         ui.settingsList(
           { key: "links" },
           links.map(([page, title]) =>

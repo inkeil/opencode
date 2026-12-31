@@ -200,6 +200,7 @@ for (const file of [
   "personal.ts",
   "variants/index.js",
   "office/index.js",
+  "history/index.js",
   "skills.ts",
   "center.ts",
   "coding/index.js",

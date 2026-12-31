@@ -245,13 +245,36 @@ module.exports = plugin.defineWindow((ctx) => {
   const layout = ctx.GetService("Layout")
   const updatePersonal = require("./personal.js")(ctx, call)
   let overview
+  let history = { scope: "" }
+  async function saveHistory(scope) {
+    if (state.leaving || history.pending || !history.scope || scope === history.scope) return
+    const previous = history.scope
+    history = { scope: previous, pending: true }
+    changed.Fire()
+    try {
+      const result = await call({ action: "history-save", scope })
+      history = result.history === scope
+        ? { scope }
+        : { scope: previous, error: result.error || "未能保存检索范围，请重试。" }
+    } catch {
+      history = { scope: previous, error: "无法确认检索范围，请检查客户端连接后重试。" }
+    }
+    changed.Fire()
+  }
+
   async function followWorkspace() {
     if (state.leaving) return
     try {
-      // One local read serves both the sidebar and the personal settings page.
-      // The bridge owns the gateway poll and keeps the running workspace fixed.
+      // A local preference is available even when the gateway is offline.
+      // Discard reads that overlapped a save so they cannot undo the confirmed selection.
+      const before = history
       const info = await call({ action: "workspace-overview" })
-      if (state.leaving || typeof info.internal !== "boolean") return
+      if (state.leaving) return
+      if (before === history && !history.pending && info.history && info.history !== history.scope) {
+        history = { scope: info.history }
+        changed.Fire()
+      }
+      if (typeof info.internal !== "boolean") return
       const mode = info.internal ? "内部使用" : "商业计费"
       let next = mode
       if (info.internal && info.calls != null) next += " · 本月 " + i18n.Number(info.calls) + " 次"
@@ -493,7 +516,8 @@ module.exports = plugin.defineWindow((ctx) => {
   })
   require("./layout.js")(ctx, openAccount, () => {
     changed.Version()
-    return overview || { name: state.data?.spaces.find((space) => space.id === state.initial?.space)?.name }
+    const info = overview || { name: state.data?.spaces.find((space) => space.id === state.initial?.space)?.name }
+    return { ...info, history, saveHistory }
   }, () => {
     policyChanged.Version()
     return policy

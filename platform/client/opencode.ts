@@ -1,6 +1,6 @@
 import { homedir } from "node:os"
 import { get } from "node:http"
-import { mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { fileURLToPath, pathToFileURL } from "node:url"
 import type { Profile } from "../profile"
@@ -136,6 +136,35 @@ async function workspaceBrowser(root: string, base: Record<string, string | unde
   throw new Error("浏览器服务未就绪")
 }
 
+// One setting per gateway, user and workspace, shared by all its desktop windows.
+function historyPreference(root: string) {
+  const file = join(root, "config", "opencode", "history.scope")
+  if (!existsSync(file)) writeFileSync(file, "project", { mode: 0o600, flag: "wx" })
+  return {
+    file,
+    get scope() {
+      try {
+        const value = readFileSync(file, "utf8")
+        return value === "project" || value === "workspace" ? value : "off"
+      } catch {
+        return "off"
+      }
+    },
+    save(scope: unknown) {
+      if (scope !== "project" && scope !== "workspace" && scope !== "off")
+        throw new ClientError("请选择有效的历史对话检索范围")
+      const temp = file + "." + crypto.randomUUID()
+      try {
+        writeFileSync(temp, scope, { mode: 0o600, flag: "wx" })
+        renameSync(temp, file)
+        return { history: scope }
+      } finally {
+        rmSync(temp, { force: true })
+      }
+    },
+  }
+}
+
 function cli() {
   const binary = Bun.env.PRISM_CLI || Bun.which("opencode")
   if (binary) return [binary]
@@ -165,6 +194,7 @@ export async function connect(account: Account, data: Summary, desktop?: { home:
   mkdirSync(root, { recursive: true, mode: 0o700 })
   if (desktop) prepareCenter(root)
   const skills = desktop ? skillCenter(root, active.space) : undefined
+  const history = desktop ? historyPreference(root) : undefined
   // The settings page follows the workspace poll even when the catalog is
   // unchanged or a running turn prevents rewriting it. Never authorize a call
   // from this snapshot: discovery, saving and relay still check the gateway.
@@ -263,9 +293,9 @@ export async function connect(account: Account, data: Summary, desktop?: { home:
     mcp: desktop ? { servers: { browse: browser?.server ?? {
       type: "local", command: ["browse", "mcp"], disabled: true,
     } } } : undefined,
-    plugins: (desktop ? ["variants", "office", "coding"] : ["variants"]).map((id) => pathToFileURL(join(import.meta.dir, id)).href),
+    plugins: (desktop ? ["variants", "office", "coding", "history"] : ["variants"]).map((id) => pathToFileURL(join(import.meta.dir, id)).href),
     skills: skills ? [skills.directory] : undefined,
-    experimental: desktop ? { project_overlay: true } : undefined,
+    experimental: desktop ? { project_overlay: true, sqlite_fts: true } : undefined,
     agents: desktop ? { "prism-office": { mode: "primary", description: "办公助手 · 文稿、表格和会议纪要" } } : undefined,
     policies: [
       ...(desktop ? ["opencode", "opencode-go"].map((resource) =>
@@ -314,6 +344,7 @@ export async function connect(account: Account, data: Summary, desktop?: { home:
       return Bun.spawn([...cmd, "serve", "--stdio", "--port", "0"], {
         env: {
           ...base,
+          PRISM_HISTORY_FILE: history?.file,
           OPENCODE_PASSWORD: password,
           OPENCODE_CONFIG: file,
           OPENCODE_CONFIG_CONTENT: JSON.stringify(config),
@@ -373,6 +404,7 @@ export async function connect(account: Account, data: Summary, desktop?: { home:
       close,
       sync,
       skills,
+      history,
       center: skills && agentCenter(root, {
         installed: skills.installed,
         models() {
@@ -393,8 +425,9 @@ export async function connect(account: Account, data: Summary, desktop?: { home:
         },
       }),
       get overview() {
-        if (closed || origin !== endpoint || internal === undefined) return
-        return { name: workspace?.name, internal, calls: usage?.calls, balance: usage?.balance, expires: usage?.expires }
+        if (closed || origin !== endpoint) return
+        if (internal === undefined) return { history: history?.scope }
+        return { name: workspace?.name, internal, calls: usage?.calls, balance: usage?.balance, expires: usage?.expires, history: history?.scope }
       },
       personal: own && {
         async handle(input: Record<string, unknown>) {

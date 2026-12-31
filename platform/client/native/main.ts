@@ -386,6 +386,10 @@ async function showWorkspace(service: Service) {
       const pending = input.action === "personal-list" ? undefined : Promise.withResolvers<void>()
       if (pending) busy = pending.promise
       try {
+        if (input.action === "history-save") {
+          if (!service.history) throw new ClientError("当前工作区不支持历史对话检索")
+          return Response.json(service.history.save(input.scope), { headers: { "Cache-Control": "no-store" } })
+        }
         if (typeof input.action === "string" && input.action.startsWith("personal-")) {
           if (!service.personal) return result(undefined, "此工作区暂不支持个人模型")
           return Response.json(await service.personal.handle(input), { headers: { "Cache-Control": "no-store" } })
