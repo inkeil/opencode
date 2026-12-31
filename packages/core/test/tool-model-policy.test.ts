@@ -88,13 +88,14 @@ describe("modelTools", () => {
       })
   })
 
-  test("applies patch and websearch rules when fullCodeMode is off", () => {
+  test("keeps built-ins direct and cancel visible when fullCodeMode is off", () => {
+    const direct = ["edit", "patch", "read", "shell", "websearch", "write"]
     expect(policy(makeModel("openai", "gpt-5"), true, false)).toEqual({
-      direct: [],
+      direct,
       hidden: ["edit", "handoff", "write"],
     })
     expect(policy(makeModel("claude-agent", "opus"), false, false)).toEqual({
-      direct: [],
+      direct,
       hidden: ["handoff", "patch", "websearch"],
     })
   })
@@ -234,11 +235,12 @@ const selectExplore = Effect.gen(function* () {
   })
   return yield* context.select(session.id)
 })
+const offIt = testEffect(makeContextLayer("-full_codemode"))
 const defaultIt = testEffect(makeContextLayer(undefined))
 const codeModeIt = testEffect(makeContextLayer("full_codemode"))
 
 describe("SessionContext.select model tool policy", () => {
-  defaultIt.effect("keeps built-in tools direct when full_codemode is off", () =>
+  offIt.effect("keeps built-in tools direct when full_codemode is off", () =>
     Effect.gen(function* () {
       const { select } = yield* setupContext
       expect(names(yield* select("openai", "gpt-5")).join(",")).toBe(
@@ -309,7 +311,45 @@ describe("SessionContext.select model tool policy", () => {
       }),
   )
 
-  defaultIt.effect("keeps the explore agent's tools direct with execute when full_codemode is off", () =>
+  codeModeIt.effect("guides the tools each model offers, unless the agent has its own system prompt", () =>
+    Effect.gen(function* () {
+      const { select } = yield* setupContext
+      const agents = yield* Agent.Service
+      const guidance = (providerID: string, id: string) =>
+        select(providerID, id).pipe(
+          Effect.flatMap((selected) => readInitial(selected.instructions)),
+          Effect.map((initial) => String(initial.values["core/tool-guidance"] ?? "")),
+        )
+
+      const deepseek = yield* guidance("deepseek", "deepseek-reasoner")
+      for (const text of ["Prefer dedicated tools", "Use the write tool", "Use the edit tool"])
+        expect(deepseek).toContain(text)
+      const gpt = yield* guidance("openai", "gpt-5")
+      expect(gpt).toContain("Prefer dedicated tools")
+      expect(gpt).not.toMatch(/write tool|edit tool|patch/)
+
+      yield* agents.transform((editor) =>
+        editor.update(Agent.defaultID, (agent) => {
+          agent.system = "Custom agent prompt"
+        }),
+      )
+      expect(yield* guidance("deepseek", "deepseek-reasoner")).toBe("")
+    }),
+  )
+
+  defaultIt.effect("uses full Code Mode only for allowlisted models by default outside local and dev builds", () =>
+    Effect.gen(function* () {
+      const { select } = yield* setupContext
+      const gpt = yield* select("openai", "gpt-5")
+      expect(names(gpt)).toEqual(["execute"])
+
+      const deepseek = yield* select("deepseek", "deepseek-reasoner")
+      expect(names(deepseek).join(",")).toBe("edit,glob,grep,read,shell,websearch,write,execute")
+      expect(deepseek.tools.definitions.find((tool) => tool.name === "read")?.description).toBe("Direct read")
+      expect((yield* readInitial(deepseek.instructions)).text).toContain("Use the edit tool")
+    }),
+  )
+  offIt.effect("keeps the explore agent's tools direct with execute when full_codemode is off", () =>
     Effect.gen(function* () {
       const selected = yield* selectExplore
       expect(names(selected).join(",")).toBe("glob,grep,read,shell,websearch,execute")

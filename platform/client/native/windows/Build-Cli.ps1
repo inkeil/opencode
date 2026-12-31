@@ -42,7 +42,7 @@ try {
     $paths = @('package.json','bun.lock','bunfig.toml','tsconfig.json','patches','script','.github/TEAM_MEMBERS',
         'services/*/package.json','packages/*/package.json','packages/ai','packages/cli','packages/client',
         'packages/codemode','packages/core','packages/data','packages/http-recorder','packages/httpapi-codegen',
-        'packages/latex','packages/locale','packages/merman','packages/nav-menus','packages/plugin','packages/plugin-browser',
+        'packages/latex','packages/locale','packages/merman','packages/nav-menus','packages/plugin',
         'packages/plugins','packages/process-daemon','packages/protocol','packages/schema','packages/script','packages/sdk',
         'packages/server','packages/simulation','packages/theme','packages/tui','packages/ui','packages/util')
     & git -c core.sparseCheckout=false "--work-tree=$src" checkout HEAD -- @paths
