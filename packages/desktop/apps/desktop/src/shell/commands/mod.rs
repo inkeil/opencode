@@ -321,6 +321,16 @@ pub fn register_shell_commands(b: &mut KernelBuilder<App>) {
             .when(has_sidebar),
     );
     b.add_command(
+        CommandEntry::<App>::from_key("server.add", opencode_i18n::key!("dialog.server.add.title"), order::SERVER_ADD, |s, tx| {
+            crate::servers::dialog::open(s, None, tx);
+        }).when(is_live),
+    );
+    b.add_command(
+        CommandEntry::<App>::from_key("server.retry", opencode_i18n::key!("rune.home.noServer.retry"), order::SERVER_RETRY, |s, tx| {
+            crate::servers::health::retry_quiet(s, tx);
+        }).when(is_live),
+    );
+    b.add_command(
         CommandEntry::<App>::from_key("config.reload", opencode_i18n::key!("command.config.reload"), order::RELOAD, reload)
             .describe(opencode_i18n::key!("command.config.reload.description"))
             .slash("reload")

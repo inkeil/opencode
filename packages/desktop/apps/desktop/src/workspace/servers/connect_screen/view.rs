@@ -19,7 +19,8 @@ fn error_words(e: &Error) -> String {
         Error::LinkLegacy => t!("server.connect.link.legacy").to_owned(),
         Error::AddressInvalid => t!("server.connect.address.invalid").to_owned(),
         Error::Redeem(words) => words.clone(),
-        Error::Unauthorized | Error::ConnectionFailed => t!("server.connect.failed").to_owned(),
+        Error::Unauthorized | Error::ConnectionFailed | Error::HttpStatus(_) | Error::InvalidResponse => t!("server.connect.failed").to_owned(),
+        Error::Timeout => t!("rune.dialog.server.timeout").to_owned(),
     }
 }
 
@@ -216,6 +217,7 @@ pub fn view(s: &App, p: &Pal, _cx: &Cx<App>) -> El {
                                 t!("dialog.server.add.password"),
                                 t!("dialog.server.add.passwordPlaceholder"),
                                 v.disabled,
+                                matches!(v.error, Some(Error::Unauthorized)),
                                 "server-connect-password",
                                 |s| &mut s.kernel.slots.get_mut(&CONNECT_SCREEN).password,
                                 |s, tx| dispatch_form(s, Event::PasswordChanged, tx),

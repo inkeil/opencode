@@ -349,15 +349,27 @@ async function showWorkspace(service: Service) {
     port: 0,
     development: false,
     idleTimeout: 120,
-    maxRequestBodySize: 400 * 1024, // A 64 KiB Markdown document plus JSON escaping and form fields.
+    maxRequestBodySize: 18 * 1024 * 1024, // A remote chat request includes an escaped JSON body.
     async fetch(req, server) {
+      const path = new URL(req.url).pathname
       if (
         req.method !== "POST" ||
         req.headers.get("host") !== server.url.host ||
-        new URL(req.url).pathname !== "/account" ||
+        (path !== "/account" && path !== "/remote") ||
         req.headers.has("origin") ||
         req.headers.get("x-prism") !== key
       ) return new Response(null, { status: 403 })
+      if (path === "/remote") {
+        if (!service.remote || state.next || state.returning || app?.exitCode != null) return new Response(null, { status: 403 })
+        try {
+          const answer = await service.remote.handle(await req.json())
+          return Response.json(answer, { headers: { "Cache-Control": "no-store" } })
+        } catch {
+          return Response.json({ error: "本机模型请求失败，请检查工作区连接。" }, { status: 400 })
+        }
+      }
+      if (!req.headers.has("content-length") || Number(req.headers.get("content-length")) > 400 * 1024)
+        return new Response(null, { status: 413 })
       const result = (data?: Summary, error?: string) =>
         Response.json({ data, error, running: true },
           { headers: { "Cache-Control": "no-store" } })
@@ -422,7 +434,7 @@ async function showWorkspace(service: Service) {
   })
   try {
     mkdirSync(plugin)
-    for (const file of ["plugin.toml", "layout.js", "personal.js", "center.js", "history.js"]) {
+    for (const file of ["plugin.toml", "layout.js", "personal.js", "center.js", "history.js", "servers.js", "remote.js"]) {
       await Bun.write(join(plugin, file), Bun.file(join(import.meta.dir, "rune", file)))
     }
     const script = await Bun.file(join(import.meta.dir, "rune/init.js")).text()

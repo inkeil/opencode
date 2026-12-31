@@ -53,6 +53,12 @@ Prism 的浏览器授权逻辑位于 `platform/`。服务端 `oauth.ts` 处理�
 2. 先升级[平台服务](README.md#登录与授权)，再升级[客户端](client/README.md)。验证浏览器拒绝、取消、超时后可以重试，授权成功才显示工作区，退出后可以切换账号。对启用的快捷登录方式，检查已有绑定能登录、未绑定账号得到提示。
 3. 核对上游 `--server`、`--plugin-dir` 及 Rune 插件接口。进入工作区后查看 `/prism`，确认同一平台、账号、工作区的升级前对话仍可见，其他账号或工作区不能从当前窗口访问。按[安装与验收说明](client/native/windows/WINDOWS.md#安装与验收)复测安装包。
 
+## 复核远程项目
+
+- 对照 Rune 的 `Servers`、`Server`、`Layout.OpenProject` 和原生添加服务器对话框。用两个独立服务检查密码错误、连接取消、瞬时错误重试和切换项目，确认原会话、草稿不会改变归属。检查 `/api/info` 的响应与健康缓存是否对应同一地址和凭据。
+- [远端插件](client/remote/index.js) 使用项目级 RPC、`provider.transform`、`provider.reload` 和 `http.request`。升级后用空项目验证首次安装的 `fs.write` 收到原始文件内容，并检查预装插件、工作区和个人模型的流式响应、取消、停止授权及断线过期。检查原有远端模型仍可用，本机密钥不进入远端项目。
+- 重建 Rune 工作区和 Windows 客户端，核对 PowerShell、Docker 打包及 Docker 构建上下文中的插件清单。旧版 Rune 的 `Server.RequestAsync` 会把文件内容编码成 JSON，无法正确安装项目插件。
+
 ## 复核模型选择与错误处理
 
 - 对照上游 `packages/core/src/models-dev/snapshot.txt` 核实站点 ID、接口地址和协议。桌面排序与中文检索由 `client/native/windows/locales/providers.ts` 在构建副本上应用。保留收藏、最近使用、明确选择和搜索结果。网关及个人模型预设共用 `client/model-order.ts`。

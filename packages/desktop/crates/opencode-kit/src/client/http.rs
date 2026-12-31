@@ -282,6 +282,9 @@ impl Server {
             ("DELETE", Some(b)) => self.dress_with_limit(a.delete(url).force_send_body(), headers, timeout, limit).header("Content-Type", "application/json").send_async(b),
             ("PATCH", b) => self.dress_with_limit(a.patch(url), headers, timeout, limit).header("Content-Type", "application/json").send_async(b.unwrap_or(&b"{}"[..])),
             ("PUT", b) => self.dress_with_limit(a.put(url), headers, timeout, limit).header("Content-Type", "application/json").send_async(b.unwrap_or(&b"{}"[..])),
+            ("POST", Some(b)) if url.split('?').next().is_some_and(|p| p.ends_with("/api/experimental/fs/write")) => {
+                self.dress_with_limit(a.post(url), headers, timeout, limit).header("Content-Type", "application/octet-stream").send_async(b)
+            }
             (_, b) => self.dress_with_limit(a.post(url), headers, timeout, limit).header("Content-Type", "application/json").send_async(b.unwrap_or(&b"{}"[..])),
         }
     }

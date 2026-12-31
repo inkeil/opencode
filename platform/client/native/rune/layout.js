@@ -36,7 +36,7 @@ const templates = {
 
 // Extend Rune's own session list and project picker. The host owns drafts,
 // navigation history, key bindings and the project a conversation belongs to.
-module.exports = function layout(ctx, openAccount, workspace, policy = () => ({})) {
+module.exports = function layout(ctx, openAccount, workspace, policy = () => ({}), remote) {
   const commands = ctx.GetService("Commands")
   const layout = ctx.GetService("Layout")
   const theme = ctx.GetService("Theme")
@@ -249,12 +249,15 @@ module.exports = function layout(ctx, openAccount, workspace, policy = () => ({}
     },
   })
 
+  const serverButton = require("./servers.js")(ctx, remote)
   ctx.AddSlot({
     id: "project",
     at: "composer.toolbar",
     render: (_view, props) => {
       // New drafts already have a native location row, including branch and worktree selection.
-      if (!props.sessionId) return null
+      const server = serverButton(props)
+      // Keep the menu trigger beneath the root key that Rune assigns to this slot.
+      if (!props.sessionId) return server && ui.row({}, [server])
       const name = (props.directory || "").split(/[\\/]/).filter(Boolean).pop()
       const label = "切换项目并新建对话"
       const button = {
@@ -265,10 +268,12 @@ module.exports = function layout(ctx, openAccount, workspace, policy = () => ({}
         help: name ? name + " · " + label : label,
         onPress: run("select-project"),
       }
-      if (layout.Narrow() || !prefs.Get().showProjectName) return ui.iconButton({ ...button, color: ink("gold") })
       const chars = Array.from(name || "切换项目")
       const text = chars.length <= 14 ? chars.join("") : chars.slice(0, 6).join("") + "…" + chars.slice(-6).join("")
-      return action(text, button.icon, "gold", button.onPress, button.help)
+      const project = layout.Narrow() || !prefs.Get().showProjectName
+        ? ui.iconButton({ ...button, color: ink("gold") })
+        : action(text, button.icon, "gold", button.onPress, button.help)
+      return server ? ui.row({ align: "center", gap: 2 }, [server, project]) : project
     },
   })
 

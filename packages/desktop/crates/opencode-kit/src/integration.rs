@@ -440,8 +440,14 @@ impl Server {
                 }
                 extra.push((name, v.as_str()));
             }
-            let body_bytes = body.filter(|_| method != "GET" && method != "HEAD").map(|b| b.to_string().into_bytes());
             let base_path = path.split('?').next().unwrap_or(&path);
+            // fs.write consumes raw bytes. JSON quoting would change file contents.
+            let body_bytes = match (method, base_path, body) {
+                ("GET" | "HEAD", _, _) => None,
+                ("POST", "/api/experimental/fs/write", Some(Value::String(text))) => Some(text.into_bytes()),
+                ("POST", "/api/experimental/fs/write", _) => return Err("fs.write requires a text body".to_owned()),
+                (_, _, body) => body.map(|b| b.to_string().into_bytes()),
+            };
             // `/btw` (`POST /api/session/:id/generate`, `opencode#67674`) relies on the server/provider
             // timeouts rather than a fixed client deadline unless the caller passed one explicitly.
             let effective_timeout = match timeout {

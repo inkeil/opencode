@@ -467,17 +467,9 @@ pub(super) fn poll_host(host: &mut dyn ServerRuntimeHost, tx: &mut Tx) -> bool {
         // Record native 750 ms cache timestamp ONLY on genuine network probe answers (never on
         // cached replays through `NotifyProbe`) so repeated nudges cannot infinitely extend TTL.
         #[cfg(not(target_arch = "wasm32"))]
-        HEALTH.with_borrow_mut(|h| {
-            if let Some(auth) = h.conns.get(&key).and_then(|c| c.credentials().auth)
-                && !auth.is_empty()
-            {
-                let now = rune::time::Instant::now();
-                if h.recent.len() > 16 {
-                    h.recent.retain(|_, (_, exp)| now < *exp);
-                }
-                h.recent.insert(auth, (result.clone(), now + INFO_CACHE_TTL));
-            }
-        });
+        if let Some(auth) = HEALTH.with_borrow(|h| h.conns.get(&key).and_then(|c| c.credentials().auth)) {
+            remember(auth, result.clone());
+        }
         if fresh && fresh_sidecar && matches!(result, ProbeResult::Healthy { .. }) {
             let seq = FRESH_HEALTHY_SEQ.fetch_add(1, Ordering::AcqRel).wrapping_add(1).max(1);
             HEALTH.with_borrow_mut(|h| { h.fresh_healthy.insert(key.clone(), seq); });
@@ -731,6 +723,17 @@ fn probe(host: &dyn ServerRuntimeHost, key: &ServerKey, attempt: Attempt) -> Opt
     None
 }
 
+/// Share only real network responses, including the dialog's successful validation.
+#[cfg(not(target_arch = "wasm32"))]
+pub(super) fn remember(auth: String, result: ProbeResult) {
+    if auth.is_empty() { return; }
+    HEALTH.with_borrow_mut(|h| {
+        let now = rune::time::Instant::now();
+        if h.recent.len() > 16 { h.recent.retain(|_, (_, exp)| now < *exp); }
+        h.recent.insert(auth, (result, now + INFO_CACHE_TTL));
+    });
+}
+
 /// Runs `checkServerHealth` on a worker thread and fetches `/api/location` once on first healthy
 /// answer to infer the server's home folder (`loadPathQuery`).
 #[cfg(not(target_arch = "wasm32"))]
@@ -743,48 +746,48 @@ fn probe(host: &dyn ServerRuntimeHost, key: &ServerKey, attempt: Attempt) -> Opt
     let discover_sidecar = key.is_sidecar() && !super::has_explicit_server() && !super::local_server_disabled();
     let local_sidecar = discover_sidecar && super::runtime::is_local_sidecar(key);
     let ask_home = HEALTH.with_borrow(|h| !h.homes.contains_key(key));
-    if !discover_sidecar
-        && !ask_home
-        && let Some(cred) = conn.credentials().auth
-        && let Some(cached) = HEALTH.with_borrow(|h| {
-            let now = rune::time::Instant::now();
-            h.recent.get(&cred).and_then(|(res, exp)| (now < *exp).then(|| res.clone()))
-        })
-    {
-        return Some(cached);
+    let cached = conn.http().filter(|_| !discover_sidecar).and_then(|http| HEALTH.with_borrow(|h| {
+        let now = rune::time::Instant::now();
+        h.recent.get(&http.credentials()).and_then(|(res, exp)| (now < *exp).then(|| res.clone()))
+    }));
+    let checked = cached.is_some();
+    if checked && (!ask_home || !matches!(cached, Some(ProbeResult::Healthy { .. }))) {
+        return cached;
     }
     let wake = host.inbox_or_window_waker();
     let (send, has_answers) = HEALTH.with_borrow(|h| (h.answers.0.clone(), h.has_answers.clone()));
     let probe_sidecar = super::adapter::server_env().probe_sidecar;
     let key = key.clone();
     opencode_plugin_runtime::tasks::run_health(move || {
-        let outcome = if key.is_sidecar() {
-            probe_sidecar(server, &conn, discover_sidecar)
-        } else {
-            let (result, pid) = probe_http(&server, &conn);
-            super::host::NativeProbeOutcome { server, result, pid, sidecar_gen: 0, notice_gen: 0, discovered: None }
+        // A new server still needs its home directory, even if its probe was just verified.
+        let server = if checked { server } else {
+            let outcome = if key.is_sidecar() {
+                probe_sidecar(server, &conn, discover_sidecar)
+            } else {
+                let (result, pid) = probe_http(&server, &conn);
+                super::host::NativeProbeOutcome { server, result, pid, sidecar_gen: 0, notice_gen: 0, discovered: None }
+            };
+            let healthy = matches!(outcome.result, ProbeResult::Healthy { .. });
+            deliver(&send, &has_answers, wake.as_ref(), Answer::Probe {
+                key: key.clone(),
+                attempt,
+                result: outcome.result,
+                pid: outcome.pid,
+                fresh: true,
+                sidecar_gen: outcome.sidecar_gen,
+                notice_gen: outcome.notice_gen,
+                discovered: outcome.discovered,
+            });
+            if !ask_home || !healthy { return; }
+            outcome.server
         };
-        let healthy = matches!(outcome.result, ProbeResult::Healthy { .. });
-        deliver(&send, &has_answers, wake.as_ref(), Answer::Probe {
-            key: key.clone(),
-            attempt,
-            result: outcome.result,
-            pid: outcome.pid,
-            fresh: true,
-            sidecar_gen: outcome.sidecar_gen,
-            notice_gen: outcome.notice_gen,
-            discovered: outcome.discovered,
-        });
-        if !ask_home || !healthy {
-            return;
-        }
-        let home = if local_sidecar && outcome.server.is_local() {
+        let home = if local_sidecar && server.is_local() {
             // The managed local sidecar runs on this machine with `current_dir(home)`. Use the
             // local home directly instead of `GET /api/location`, which resolves and unarchives it.
             crate::dirs::home()
         } else {
             let Ok((dir, project_dir)) = opencode_kit::async_task::block_on_fast(
-                outcome.server.get_json_with("/api/location", opencode_kit::project::parse_location_dirs_bytes),
+                server.get_json_with("/api/location", opencode_kit::project::parse_location_dirs_bytes),
             ) else {
                 return;
             };
@@ -792,5 +795,5 @@ fn probe(host: &dyn ServerRuntimeHost, key: &ServerKey, attempt: Attempt) -> Opt
         };
         deliver(&send, &has_answers, wake.as_ref(), Answer::Home { key, home });
     });
-    None
+    cached
 }

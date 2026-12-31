@@ -7,6 +7,8 @@
 //! content, not its root), so the dialog is the default `Dialog fit`: 480 wide, a 16-point header,
 //! a divider, the body 16 in (8 at its foot) and a 16-point footer.
 
+mod check;
+
 use std::time::Duration;
 
 use rune::{El, SecretInput, TextEdit, Tx, col, el, icon, row, secret_input, text};
@@ -52,7 +54,7 @@ impl Session {
     }
 
     fn is_submitting(&self, attempt: u64) -> bool {
-        self.state().is_some_and(|st| st.status == Status::Submitting { attempt })
+        self.state().is_some_and(|st| st.is_submitting(attempt))
     }
 
     fn owns_attempt(&self, attempt: u64) -> bool {
@@ -339,26 +341,7 @@ fn step_dialog(s: &mut App, tx: &mut Tx, step: impl FnOnce(&mut Dialog) -> Optio
 
 fn run(s: &mut App, effect: Effect, tx: &mut Tx) {
     match effect {
-        Effect::ConnectHttp { attempt, http } => {
-            let deliver = s.deliverer();
-            crate::plugin_host::tasks::run_foreground_async(async move {
-                let health = super::check_secret(&http.url, http.username.as_deref(), http.password.as_ref(), Duration::from_secs(30)).await;
-                let event = match health {
-                    super::Health::Healthy => Event::SubmitSucceeded { attempt, http },
-                    super::Health::Unauthorized => {
-                        drop(http);
-                        Event::SubmitFailed { attempt, error: Error::Unauthorized }
-                    }
-                    super::Health::Unreachable => {
-                        drop(http);
-                        Event::SubmitFailed { attempt, error: Error::ConnectionFailed }
-                    }
-                };
-                deliver(Box::new(move |s: &mut App, tx: &mut Tx| {
-                    dispatch_attempt(s, attempt, event, tx);
-                }) as Apply);
-            });
-        }
+        Effect::ConnectHttp { attempt, http } => check::run(s, attempt, http),
         Effect::ConnectLink { attempt, link, preferred } => {
             let retry_code = pairing::pairing_link(&link).map(|l| l.code);
             let last = retry_code
@@ -400,7 +383,7 @@ fn run(s: &mut App, effect: Effect, tx: &mut Tx) {
         // A backstop for a check that never answers; the checks above have their own timeouts.
         Effect::TimerStart { attempt } => {
             let deliver = s.deliverer();
-            rune::task::spawn_after("server-check-timeout", Duration::from_millis(machine::CONNECT_TIMEOUT_MS), move || {
+            rune::task::spawn_after("server-check-timeout", check::timeout(s), move || {
                 deliver(Box::new(move |s: &mut App, tx: &mut Tx| {
                     dispatch_attempt(s, attempt, Event::SubmitTimedOut { attempt }, tx);
                 }) as Apply);
@@ -578,6 +561,9 @@ fn error_words(e: &Error) -> String {
         Error::AddressInvalid => t!("server.connect.address.invalid").to_owned(),
         Error::Redeem(words) => words.clone(),
         Error::Unauthorized => t!("rune.dialog.server.unauthorized").to_owned(),
+        Error::Timeout => t!("rune.dialog.server.timeout").to_owned(),
+        Error::HttpStatus(code) => format!("{} (HTTP {code})", t!("dialog.server.add.error")),
+        Error::InvalidResponse => t!("rune.dialog.server.invalid").to_owned(),
         Error::ConnectionFailed => t!("dialog.server.add.error").to_owned(),
     }
 }
@@ -600,7 +586,7 @@ pub(crate) fn view_impl(s: &App, p: &Pal, cx: &rune::Cx<App>) -> Vec<El> {
     let label = |words: &str| text(words.to_owned()).font(rune::TextStyle::new(13.0, 530.0).lh(16.0)).color(p.text);
     let hint = |words: &str| text(words.to_owned()).font(rune::TextStyle::new(13.0, 440.0).lh(20.0)).color(p.muted).wrap();
     let error_text = v.error.as_ref().map(error_words);
-    let error = error_text.as_deref().map(|words| {
+    let mut error = error_text.as_deref().map(|words| {
         text(words.to_owned())
             .font(rune::TextStyle::new(11.0, 440.0).lh(16.0))
             .color(token("state-fg-danger", p.danger))
@@ -648,17 +634,19 @@ pub(crate) fn view_impl(s: &App, p: &Pal, cx: &rune::Cx<App>) -> Vec<El> {
                 .child(text(t!("dialog.server.signedOut")).font(rune::TextStyle::new(13.0, 440.0).lh(20.0)).color(p.text).wrap().grow(1.0).shrink().min_w(0.0)),
         );
     }
-    let invalid = v.error.is_some();
+    let auth_error = state.method == Method::Password && matches!(v.error, Some(Error::Unauthorized));
+    let invalid = !auth_error && v.error.is_some();
     if state.method == Method::Password {
         let mut g = vec![label(t!("dialog.server.add.url")), field("dialog-server-url", &d.url, t!("dialog.server.add.url"), t!("dialog.server.add.placeholder"), invalid, |s| &mut s.kernel.slots.get_mut(&DIALOG).url, Field::Url)];
-        g.extend(error);
+        if !auth_error { g.extend(error.take()); }
         body = body.child(group(g));
     } else {
         let mut g = vec![label(t!("server.connect.link")), field("dialog-server-link", &d.link, t!("server.connect.link"), t!("server.connect.link.placeholder"), invalid, |s| &mut s.kernel.slots.get_mut(&DIALOG).link, Field::Link)];
-        g.extend(error);
+        g.extend(error.take());
         body = body.child(group(g));
     }
-    body = body.child(group(vec![label(t!("dialog.server.add.name")), field("dialog-server-name", &d.name, t!("dialog.server.add.name"), t!("dialog.server.add.namePlaceholder"), false, |s| &mut s.kernel.slots.get_mut(&DIALOG).name, Field::Name)]));
+    let name = if state.method == Method::Password { t!("rune.dialog.server.name") } else { t!("dialog.server.add.name") };
+    body = body.child(group(vec![label(name), field("dialog-server-name", &d.name, name, t!("dialog.server.add.namePlaceholder"), false, |s| &mut s.kernel.slots.get_mut(&DIALOG).name, Field::Name)]));
     if state.method == Method::Password {
         let password_field = secret_field(
             k,
@@ -667,6 +655,7 @@ pub(crate) fn view_impl(s: &App, p: &Pal, cx: &rune::Cx<App>) -> Vec<El> {
             t!("dialog.server.add.password"),
             t!("dialog.server.add.passwordPlaceholder"),
             v.disabled,
+            auth_error,
             "dialog-server-password",
             |s| &mut s.kernel.slots.get_mut(&DIALOG).password,
             |s, tx| dispatch(s, Event::PasswordChanged, tx),
@@ -674,8 +663,8 @@ pub(crate) fn view_impl(s: &App, p: &Pal, cx: &rune::Cx<App>) -> Vec<El> {
         );
         body = body.child(group(vec![
             label(t!("dialog.server.add.password")),
-            password_field,
-            hint(t!("server.connect.password.hint")),
+            if auth_error { password_field.described_by("dialog-server-error").border(1.0, p.danger) } else { password_field },
+            error.unwrap_or_else(|| hint(&check::hint(state, cx))),
         ]));
     }
     // `ConnectMethodSwitch`: quiet, as a pairing link is the way in and the password the fallback.
@@ -692,12 +681,14 @@ pub(crate) fn view_impl(s: &App, p: &Pal, cx: &rune::Cx<App>) -> Vec<El> {
     };
     let submit_label = if v.busy {
         t!("dialog.server.add.checking")
+    } else if v.error.is_some() {
+        t!("settings.server.unreachable.retry")
     } else if state.target == Target::Add {
         t!("dialog.server.add.button")
     } else {
         t!("common.save")
     };
-    let cancel = crate::widgets::button(t!("common.cancel"), ButtonVariant::Neutral).disabled(v.disabled).on_press(|s: &mut App, tx: &mut Tx| close(s, tx)).build(k).key("dialog-server-cancel");
+    let cancel = crate::widgets::button(t!("common.cancel"), ButtonVariant::Neutral).disabled(v.busy && state.method == Method::Link).on_press(|s: &mut App, tx: &mut Tx| close(s, tx)).build(k).key("dialog-server-cancel");
     let submit = crate::widgets::button(submit_label, ButtonVariant::Contrast).disabled(v.disabled).on_press(|s: &mut App, tx: &mut Tx| submit_form(s, tx)).build(k).key("dialog-server-submit");
     // The clip goes on a child: on the card it would clip the card's own shadow too.
     let card = col().w_full().clip_rounded(12.0)
@@ -727,6 +718,7 @@ pub(super) fn secret_field(
     label: &str,
     placeholder: &str,
     disabled: bool,
+    invalid: bool,
     key: &'static str,
     on_edit: fn(&mut App) -> &mut SecretInput,
     on_change: fn(&mut App, &mut Tx),
@@ -754,7 +746,7 @@ pub(super) fn secret_field(
         .label(label.to_owned())
         .placeholder_text(placeholder.to_owned())
         .disabled(disabled)
-        .invalid(false)
+        .invalid(invalid)
         .read_only(false)
         .secure(true)
         .on_change(on_change)

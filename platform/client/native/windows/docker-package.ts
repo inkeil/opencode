@@ -202,6 +202,8 @@ for (const file of [
   "office/index.js",
   "history/index.js",
   "history/topic.js",
+  "remote-models.ts",
+  "remote/index.js",
   "skills.ts",
   "center.ts",
   "coding/index.js",
@@ -212,6 +214,8 @@ for (const file of [
   "native/rune/personal.js",
   "native/rune/center.js",
   "native/rune/history.js",
+  "native/rune/servers.js",
+  "native/rune/remote.js",
   "native/rune/plugin.toml",
 ])
   await include(platform, "client/" + file, "platform")

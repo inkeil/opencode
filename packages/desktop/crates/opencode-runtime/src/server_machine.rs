@@ -10,6 +10,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 pub use rune::SecretString;
 
 use crate::pairing;
+use rune::time::Instant;
 
 /// A backstop for a check that never answers: above the slowest real path (redeeming a link, then
 /// two 30 s health checks).
@@ -96,6 +97,9 @@ pub enum Error {
     Redeem(String),
     /// The server answered HTTP 401 for the supplied credentials.
     Unauthorized,
+    Timeout,
+    HttpStatus(u16),
+    InvalidResponse,
     ConnectionFailed,
 }
 
@@ -142,10 +146,17 @@ impl fmt::Debug for Save {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Stage {
+    Pair,
+    Check,
+    Retry,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Status {
     Editing { error: Option<Error> },
-    Submitting { attempt: u64 },
+    Submitting { attempt: u64, started: Instant, stage: Stage },
     Closed,
 }
 
@@ -165,6 +176,8 @@ pub enum Event {
     FieldChanged(Field, String),
     /// The host's secure password field was edited; clears any error without cloning the secret.
     PasswordChanged,
+    /// Only an idempotent HTTP probe may be retried. A pairing code is single-use.
+    RetryHttp { attempt: u64, http: Http },
     SubmitSucceeded { attempt: u64, http: Http },
     SubmitFailed { attempt: u64, error: Error },
     SubmitTimedOut { attempt: u64 },
@@ -230,6 +243,10 @@ impl State {
         self.status = Status::Closed;
     }
 
+    pub fn is_submitting(&self, id: u64) -> bool {
+        matches!(self.status, Status::Submitting { attempt, .. } if attempt == id)
+    }
+
     pub fn step(&mut self, event: Event) -> Vec<Effect> {
         if self.status == Status::Closed {
             return Vec::new();
@@ -241,13 +258,18 @@ impl State {
                 if submitting { vec![Effect::TimerStop] } else { Vec::new() }
             }
             Event::OriginalSynced(original) => self.synced(original),
-            Event::SubmitSucceeded { attempt, http } if self.status == (Status::Submitting { attempt }) => self.saved(http),
-            Event::SubmitFailed { attempt, error } if self.status == (Status::Submitting { attempt }) => {
+            Event::RetryHttp { attempt, http } if self.is_submitting(attempt) => {
+                let Status::Submitting { stage: Stage::Check, started, .. } = self.status else { return Vec::new() };
+                self.status = Status::Submitting { attempt, started, stage: Stage::Retry };
+                vec![Effect::ConnectHttp { attempt, http }]
+            }
+            Event::SubmitSucceeded { attempt, http } if self.is_submitting(attempt) => self.saved(http),
+            Event::SubmitFailed { attempt, error } if self.is_submitting(attempt) => {
                 self.status = Status::Editing { error: Some(error) };
                 vec![Effect::TimerStop]
             }
-            Event::SubmitTimedOut { attempt } if self.status == (Status::Submitting { attempt }) => {
-                self.status = Status::Editing { error: Some(Error::ConnectionFailed) };
+            Event::SubmitTimedOut { attempt } if self.is_submitting(attempt) => {
+                self.status = Status::Editing { error: Some(Error::Timeout) };
                 vec![Effect::TimerStop]
             }
             _ if matches!(self.status, Status::Submitting { .. }) => Vec::new(),
@@ -296,7 +318,7 @@ impl State {
             };
             let attempt = next_attempt();
             self.attempt = attempt;
-            self.status = Status::Submitting { attempt };
+            self.status = Status::Submitting { attempt, started: Instant::now(), stage: Stage::Pair };
             return vec![Effect::ConnectLink { attempt, link: value, preferred }, Effect::TimerStart { attempt }];
         }
         if pairing::legacy_pairing_link(&value) {
@@ -341,7 +363,7 @@ impl State {
         };
         let attempt = next_attempt();
         self.attempt = attempt;
-        self.status = Status::Submitting { attempt };
+        self.status = Status::Submitting { attempt, started: Instant::now(), stage: Stage::Check };
         vec![
             Effect::ConnectHttp { attempt, http: Http { url, username, password: password.map(SecretString::new) } },
             Effect::TimerStart { attempt },

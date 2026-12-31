@@ -7,6 +7,8 @@ import { join } from "node:path"
 const sites: [string, string, string[], string?][] = [
   ["prism", "工作区模型", ["工作区", "网关"]],
   ["prism-personal", "个人模型", ["个人模型", "自定义"]],
+  ["prism-remote", "工作区模型 · 来自本机", ["工作区", "网关", "来自本机"]],
+  ["prism-remote-personal", "个人模型 · 来自本机", ["个人模型", "自定义", "来自本机"]],
   ["deepseek", "深度求索", ["深度求索", "深度搜索"]],
   ["alibaba-cn", "通义千问 · 中国站", ["阿里云", "百炼", "通义千问", "Qwen", "DashScope"], "alibaba"],
   ["zhipuai", "智谱开放平台", ["智谱", "清言", "GLM", "BigModel"], "zai"],
@@ -40,7 +42,7 @@ const keywords = [...new Set(sites.flatMap(([id, , words]) => [id, ...words]))].
 // Use Rune's existing model family detection. Aliases such as ds-flash do
 // not identify a provider in the gateway's public catalog.
 const workspace = `fn prism_model_rank(m: &Model) -> u8 {
-    if !matches!(m.provider(), "prism" | "prism-personal") { return 0; }
+    if !matches!(m.provider(), "prism" | "prism-personal" | "prism-remote" | "prism-remote-personal") { return 0; }
     let preferred = |id: &str| {
         matches!(opencode_ui::provider_mark::downstream_maker(id),
             Some("deepseek" | "moonshotai" | "zhipuai" | "minimax" | "alibaba"))

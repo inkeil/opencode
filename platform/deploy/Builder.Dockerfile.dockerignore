@@ -14,6 +14,10 @@
 !platform/client/native/rune/personal.js
 !platform/client/native/rune/center.js
 !platform/client/native/rune/history.js
+!platform/client/native/rune/servers.js
+!platform/client/native/rune/remote.js
+!platform/client/remote-models.ts
+!platform/client/remote/index.js
 !platform/client/coding/index.js
 !platform/client/office/index.js
 !platform/client/history/index.js

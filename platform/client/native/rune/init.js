@@ -518,6 +518,13 @@ module.exports = plugin.defineWindow((ctx) => {
     changed.Version()
     return history.scope
   })
+  const remote = require("./remote.js")(ctx, async (input) => {
+    const result = await http.FetchAsync({
+      url: endpoint.replace(/\/account$/, "/remote"), method: "POST", headers, json: input, timeout: 12,
+    })
+    if (!result.ok || !result.json) throw Error(result.json?.error || "无法连接本机工作区。")
+    return result.json
+  })
   require("./layout.js")(ctx, openAccount, () => {
     changed.Version()
     const info = overview || { name: state.data?.spaces.find((space) => space.id === state.initial?.space)?.name }
@@ -525,7 +532,7 @@ module.exports = plugin.defineWindow((ctx) => {
   }, () => {
     policyChanged.Version()
     return policy
-  })
+  }, remote)
   task.defer(() => refreshDisplay(true))
   // The account bridge handles one request at a time, including during plugin reload.
   task.defer(async () => {

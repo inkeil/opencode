@@ -122,7 +122,17 @@ impl Server {
         let a = self.agent();
         let sent = match (method, body) {
             ("GET", _) => call_idempotent(timeout, || {
-                self.dress_with_limit(a.get(url), headers, timeout, limit)
+                let request = self.dress_with_limit(a.get(url), headers, timeout, limit);
+                // Bound DNS and connection setup separately. A slow but reachable server can
+                // still use the rest of the probe budget to send its first response.
+                if path == "/api/info" {
+                    request.config()
+                        .timeout_resolve(Some(Duration::from_secs(4)))
+                        .timeout_connect(Some(Duration::from_secs(5)))
+                        .build()
+                } else {
+                    request
+                }
             }),
             ("HEAD", _) => call_idempotent(timeout, || {
                 self.dress_with_limit(a.head(url), headers, timeout, limit)
@@ -131,6 +141,9 @@ impl Server {
             ("DELETE", Some(b)) => self.dress_write(a.delete(url).force_send_body(), headers, timeout).header("Content-Type", "application/json").send(b),
             ("PATCH", b) => self.dress_write(a.patch(url), headers, timeout).header("Content-Type", "application/json").send(b.unwrap_or(&b"{}"[..])),
             ("PUT", b) => self.dress_write(a.put(url), headers, timeout).header("Content-Type", "application/json").send(b.unwrap_or(&b"{}"[..])),
+            ("POST", Some(b)) if path.split('?').next() == Some("/api/experimental/fs/write") => {
+                self.dress_write(a.post(url), headers, timeout).header("Content-Type", "application/octet-stream").send(b)
+            }
             (_, b) => self.dress_write(a.post(url), headers, timeout).header("Content-Type", "application/json").send(b.unwrap_or(&b"{}"[..])),
         };
         let mut resp = sent.map_err(|e| fail(transport(e)))?;

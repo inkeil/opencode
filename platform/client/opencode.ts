@@ -9,6 +9,7 @@ import { agentCenter, prepareCenter } from "./center"
 import { skillCenter } from "./skills"
 import { personalModels, type PersonalModel } from "./personal"
 import { codeModeEnabled } from "./model-order"
+import { remoteModels } from "./remote-models"
 import { clientFailure } from "./model-response"
 
 function variants(profile: Profile) {
@@ -324,12 +325,26 @@ export async function connect(account: Account, data: Summary, desktop?: { home:
   // and isolate each process even when two clients share the same workspace.
   const file = join(root, "models-" + crypto.randomUUID() + ".json")
   let current = catalog(data.models, active.model, data.billingMode === "internal" ? own?.list() : undefined)
+  const remote = desktop ? remoteModels(() => current, (personal, body, signal) =>
+    fetch(new URL(personal ? "/personal/v1/chat/completions" : "/v1/chat/completions", relay.url), {
+      method: "POST",
+      headers: {
+        authorization: "Bearer " + (personal ? privateCapability : capability),
+        "Content-Type": "application/json",
+        "Idempotency-Key": crypto.randomUUID(),
+      },
+      body,
+      signal,
+      redirect: "error",
+    }),
+  ) : undefined
   let timer: ReturnType<typeof setInterval> | undefined
   let closed = false
   function stop() {
     closed = true
     browser?.stop()
     clearInterval(timer)
+    remote?.close()
     relay.stop(true)
     rmSync(file, { force: true })
   }
@@ -405,6 +420,7 @@ export async function connect(account: Account, data: Summary, desktop?: { home:
       sync,
       skills,
       history,
+      remote,
       center: skills && agentCenter(root, {
         installed: skills.installed,
         models() {

@@ -118,7 +118,7 @@ impl ScreenSession {
     }
 
     fn is_submitting(&self, attempt: u64) -> bool {
-        self.state().is_some_and(|st| st.status == Status::Submitting { attempt })
+        self.state().is_some_and(|st| st.is_submitting(attempt))
     }
 
     fn owns_attempt(&self, attempt: u64) -> bool {
