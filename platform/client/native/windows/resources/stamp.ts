@@ -19,7 +19,8 @@ function icon(bytes: Buffer) {
     }
   }
   const { width, height, data } = PNG.sync.read(bytes, { checkCRC: true })
-  const sizes = [16, 24, 32, 48, 64, 128, 256]
+  // Match the launcher's DPI-specific taskbar and tray frames.
+  const sizes = [16, 20, 24, 32, 40, 48, 64, 96, 128, 256]
   const header = Buffer.alloc(6 + 16 * sizes.length)
   header.writeUInt16LE(1, 2)
   header.writeUInt16LE(sizes.length, 4)

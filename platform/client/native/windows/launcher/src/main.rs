@@ -56,8 +56,11 @@ impl Build {
         managed::preset(&build)?;
         Ok(build)
     }
+    fn display_name(&self) -> &str {
+        self.preset["brand"]["name"].as_str().unwrap_or(NAME)
+    }
     fn links(&self, mode: shell::LinkMode, theme: Option<&managed::Theme>) -> bool {
-        let name = theme.map_or(NAME, |t| t.brand.name.as_str());
+        let name = theme.map_or(self.display_name(), |t| t.brand.name.as_str());
         let vendor = theme.map_or("", |t| t.brand.vendor.as_str());
         let icon = theme
             .filter(|_| mode == shell::LinkMode::Refresh)
@@ -109,7 +112,7 @@ fn launch(build: Build, resume: bool) -> io::Result<Option<managed::Installer>> 
     let existing = unsafe { GetLastError() } == ERROR_ALREADY_EXISTS;
     let result = if existing {
         message(
-            build.preset["brand"]["name"].as_str().unwrap_or(NAME),
+            build.display_name(),
             "客户端正在运行，请切换到已打开的窗口。",
         );
         Ok(None)
@@ -136,7 +139,7 @@ fn main() -> std::process::ExitCode {
     }
     let Ok(build) = Build::load() else {
         if !flag.ends_with("-links") && flag != "--version" {
-            message(NAME, "无法读取客户端安装信息，请重新安装完整客户端。");
+            message("客户端", "无法读取客户端安装信息，请重新安装完整客户端。");
         }
         return fail;
     };
@@ -156,10 +159,7 @@ fn main() -> std::process::ExitCode {
             fail
         };
     }
-    let title = build.preset["brand"]["name"]
-        .as_str()
-        .unwrap_or(NAME)
-        .to_owned();
+    let title = build.display_name().to_owned();
     match launch(build, flag == "--resume-update") {
         Err(_) => {
             message(

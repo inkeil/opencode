@@ -1,17 +1,18 @@
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState } from "react"
+import fallback from "../public/huanghuai.png?inline"
 import { Notice } from "./ui"
 
-const defaults = {
-  name: "OpenCode Prism",
-  subtitle: "智能体工作台",
-  accent: "#335cff",
+export const defaultBrand = {
+  name: "数智黄淮",
+  filePrefix: "SmartHuanghuai",
+  subtitle: "黄淮学院智能体工作台",
+  accent: "#004E8C",
   logoUrl: "",
   iconUrl: "",
-  vendor: "",
+  vendor: "黄淮学院",
   copyright: "",
 }
 const BrandContext = createContext(null)
-const fallback = "/prism.svg"
 // Browser storage is scoped to the gateway origin. Never persist a raw admin or desktop response.
 const displayKey = "prism:display:v1"
 const picturesKey = "prism:pictures:v1"
@@ -81,7 +82,7 @@ function initial() {
   } catch {
     // A static deployment can also start without an embedded display snapshot.
   }
-  return display(stored(displayKey)) || { brand: defaults, config: { announcement: "" } }
+  return display(stored(displayKey)) || { brand: defaultBrand, config: { announcement: "" } }
 }
 
 function options() {

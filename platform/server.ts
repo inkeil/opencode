@@ -97,10 +97,17 @@ async function consoleApi(req: Request, ip: string, client = false) {
   if (action === "授权信息" || action === "桌面授权")
     return reply(await desktopAction(action, data, sid, origin.origin, (await settings()).brand.name))
   if (action === "快捷登录列表") {
-    const list = await rows<{ id: string; name: string; config: string }>(
-      "select id,name,config from login_providers where enabled=1 order by id",
+    const list = await rows<{ id: string; name: string; config: string; space: number | null }>(
+      `select p.id,p.name,p.config,s.id space from login_providers p
+       left join campus_enrollment e on e.provider=p.id
+       left join spaces s on s.id=e.space and s.status='正常' where p.enabled=1 order by p.id`,
     )
-    return reply({ providers: list.map(({ id, name, config }) => ({ id, name, type: JSON.parse(config).type })) })
+    return reply({
+      providers: list.map(({ id, name, config, space }) => {
+        const type = JSON.parse(config).type
+        return { id, name, type, autoRegister: type === "cas" && !!space }
+      }),
+    })
   }
   if (action === "发起快捷登录") {
     const key = "oauth:" + ip
@@ -117,10 +124,10 @@ async function consoleApi(req: Request, ip: string, client = false) {
       if (n > 20) fail(429, "尝试次数过多，请稍后重试")
     }
     const account = (
-      await rows<{ password: string }>("select password from users where status='正常' and email=?", email)
+      await rows<{ password: string | null }>("select password from users where status='正常' and email=?", email)
     )[0]
     if (
-      !account ||
+      !account?.password ||
       typeof data.password !== "string" ||
       data.password.length > 256 ||
       !(await Bun.password.verify(data.password, account.password))
@@ -249,6 +256,7 @@ async function consoleApi(req: Request, ip: string, client = false) {
       return reply(result)
     }
     if (action === "修改密码") {
+      if (user.campus) fail(403, "校园账号的密码由学校统一管理")
       await run("update users set password=? where email=?", digest, email)
       await run("delete from sessions where email=?", email)
       return done(email, {}, 0)
@@ -257,6 +265,7 @@ async function consoleApi(req: Request, ip: string, client = false) {
       root()
       const account = field("email").toLowerCase()
       if (!validEmail(account)) fail(400, "邮箱格式错误")
+      if (account.endsWith("@campus.invalid")) fail(400, "该后缀保留给校园自动开通账号")
       await run("insert into users(email,password) values(?,?)", account, digest)
       return done(account, {}, 0)
     }
@@ -395,7 +404,7 @@ async function consoleApi(req: Request, ip: string, client = false) {
 // No origin override, worker credentials, or release information is embedded in HTML.
 async function consolePage(authorize: boolean) {
   const { brand, config } = await settings()
-  const icon = brand.iconUrl || brand.logoUrl || "/prism.svg"
+  const icon = brand.iconUrl || brand.logoUrl || "/huanghuai.png"
   const title = Bun.escapeHTML(brand.name) + (authorize ? " · 桌面授权" : " · 管理控制台")
   const display = Bun.escapeHTML(JSON.stringify({ brand, config }))
   const page = await Bun.file(import.meta.dir + "/web/index.html").text()
@@ -435,7 +444,7 @@ export const server = Bun.serve({
       desktopRequest(new URL(req.url).search)
     }
     const html = path === "/" || path === "/oauth/authorize"
-    if (html || ["/app.js", "/console.css", "/prism.svg"].includes(path))
+    if (html || ["/app.js", "/console.css", "/huanghuai.png", "/huanghuai-university.png"].includes(path))
       return new Response(
         html ? await consolePage(path === "/oauth/authorize") : Bun.file(import.meta.dir + "/web" + path),
         {
@@ -471,4 +480,4 @@ export const server = Bun.serve({
 })
 if (Bun.env.PORT === "0" && origin.origin === "http://127.0.0.1:0") origin.port = String(server.port)
 watchReleases()
-console.log("Agent Console", server.url.href)
+console.log("Smart Huanghuai", server.url.href)

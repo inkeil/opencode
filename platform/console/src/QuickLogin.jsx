@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react"
 import { ExternalLink, LoaderCircle, GraduationCap } from "lucide-react"
 import { request } from "./context"
-import { Button, Notice } from "./ui"
+import { Button } from "./ui"
 
 export function loginResult() {
   const hash = new URLSearchParams(location.hash.slice(1))
@@ -49,7 +49,7 @@ export function useQuickLogin() {
   return { start, pending, setPending, error, setError }
 }
 
-export function QuickLogin({ busy, pending, onStart }) {
+export function useLoginProviders() {
   const [providers, setProviders] = useState([])
   const [failed, setFailed] = useState(false)
   useEffect(() => {
@@ -57,20 +57,27 @@ export function QuickLogin({ busy, pending, onStart }) {
       .then((result) => setProviders(result.providers))
       .catch(() => setFailed(true))
   }, [])
-  if (failed) return <Notice className="mt-4">暂时无法加载快捷登录方式，你可以使用邮箱登录。</Notice>
+  const primary = providers.filter((p) => p.type === "cas" && p.autoRegister)
+  return { primary, others: providers.filter((p) => !primary.includes(p)), failed }
+}
+
+export function QuickLogin({ providers, primary, busy, pending, onStart }) {
   if (!providers.length) return null
+  const divider = (
+    <div className="flex items-center gap-3 text-xs text-slate-500">
+      <span className="h-px grow bg-slate-200" />
+      {primary ? "或使用邮箱登录" : "快捷登录"}
+      <span className="h-px grow bg-slate-200" />
+    </div>
+  )
   return (
-    <div className="mt-5 space-y-2.5">
-      <div className="mb-3 flex items-center gap-3 text-xs text-slate-500">
-        <span className="h-px grow bg-slate-200" />
-        快捷登录
-        <span className="h-px grow bg-slate-200" />
-      </div>
+    <div className={primary ? "mb-5 space-y-3" : "mt-5 space-y-2.5"}>
+      {!primary && divider}
       {providers.map((provider) => (
         <Button
           key={provider.id}
-          variant="secondary"
-          className="min-h-10 w-full text-sm"
+          variant={primary ? "primary" : "secondary"}
+          className={primary ? "min-h-12 w-full text-[15px]" : "min-h-10 w-full text-sm"}
           disabled={busy}
           onClick={() => onStart(provider.id)}
         >
@@ -81,10 +88,21 @@ export function QuickLogin({ busy, pending, onStart }) {
           ) : (
             <ExternalLink className="shrink-0" size={16} />
           )}
-          <span className="wrap-anywhere whitespace-normal">使用 {provider.name} 登录</span>
+          <span className="min-w-0 wrap-anywhere whitespace-normal">
+            {pending === provider.id ? "正在跳转…" : primary ? provider.name : "使用 " + provider.name + " 登录"}
+          </span>
         </Button>
       ))}
-      <p className="text-center text-xs text-slate-500">首次使用，请先到控制台「个人设置」绑定账号</p>
+      {primary ? (
+        <>
+          <p className="text-[13px] leading-relaxed text-slate-600">
+            新用户首次认证后自动开通。已有账号请先用邮箱登录，再到「个人设置」绑定校园身份，避免重复开通。
+          </p>
+          {divider}
+        </>
+      ) : (
+        <p className="text-center text-xs text-slate-500">使用以上快捷登录方式前，请先到「个人设置」绑定账号</p>
+      )}
     </div>
   )
 }

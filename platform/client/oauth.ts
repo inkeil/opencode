@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from "node:crypto"
+import { readFileSync } from "node:fs"
 import { hostname } from "node:os"
-import { address, ClientError, discard, type Account } from "./account"
+import { address, ClientError, defaultBrand, discard, type Account } from "./account"
 
 const client = "prism-desktop"
 const scope = "prism:client"
@@ -10,15 +11,24 @@ const callback = "/oauth/callback"
 // authorization, never a label, asset URL or color from the callback query.
 function callbackPage(origin: string, display: unknown, brandID?: string) {
   const input = display as { origin?: string; brand?: Record<string, unknown>; logo?: unknown; icon?: unknown } | null
-  const brand = input?.origin === origin && (!brandID || input.brand?.id === brandID) ? input.brand : undefined
+  const snapshot = input?.origin === origin && (!brandID || input.brand?.id === brandID) ? input.brand : undefined
+  const brand: Record<string, unknown> | undefined = input == null && !brandID ? defaultBrand : snapshot
   const label = (s: unknown, max: number) =>
     typeof s === "string" && s.length <= max && !/[\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069]/.test(s) ? Bun.escapeHTML(s.trim()) : ""
   const name = label(brand?.name, 36)
   const subtitle = label(brand?.subtitle, 90)
-  const accent = typeof brand?.accent === "string" && /^#[a-f\d]{6}$/i.test(brand.accent) ? brand.accent : "#047966"
+  const accent = typeof brand?.accent === "string" && /^#[a-f\d]{6}$/i.test(brand.accent) ? brand.accent : defaultBrand.accent
   const image = (s: unknown) => name && typeof s === "string" && s.length <= 175000 &&
     /^data:image\/png;base64,iVBORw0KGgo[A-Za-z0-9+/]+={0,2}$/.test(s) ? s : ""
-  const logo = image(input?.logo)
+  // CLI and source desktop sessions have no launcher snapshot. Use only the bundled artwork.
+  let logo = image(input?.logo)
+  if (brand === defaultBrand) {
+    try {
+      logo = image("data:image/png;base64," + readFileSync(new URL("../web/huanghuai.png", import.meta.url), "base64"))
+    } catch {
+      // A standalone client may only have its monogram available.
+    }
+  }
   const icon = image(input?.icon)
   const heading = name || "客户端授权"
   // Match the workspace monogram when the administrator has not uploaded artwork.

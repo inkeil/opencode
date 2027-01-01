@@ -149,7 +149,7 @@ export default function Authorize({ result }) {
       <p className="mt-2 wrap-anywhere text-slate-500">{info.origin}</p>
       <div className="my-6 flex items-center gap-2.5 rounded-xl bg-slate-50 px-4 py-3">
         <UserRound size={17} className="shrink-0 text-slate-500" />
-        <strong className="grow font-medium wrap-anywhere">{info.email}</strong>
+        <strong className="grow font-medium wrap-anywhere">{info.campusId || info.email}</strong>
         <Button variant="link" disabled={busy} onClick={() => setSwitching(true)}>
           切换账号
         </Button>

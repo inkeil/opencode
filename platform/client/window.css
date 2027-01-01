@@ -1,6 +1,21 @@
 #shell {
+  --green: #004e8c;
   width: min(94%, 960px);
   margin: 5vh auto;
+}
+#shell .logo {
+  color: var(--green);
+  flex: none;
+  line-height: 1.4;
+}
+.logo small {
+  display: block;
+  color: #506781;
+  letter-spacing: 0;
+  font-size: 12px;
+}
+#shell :focus-visible {
+  outline-color: var(--green);
 }
 #shell [hidden] {
   display: none;
@@ -59,7 +74,7 @@ pre {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   padding: 18px;
-  background: #e8f6f2;
+  background: #eaf3fb;
   border-radius: 10px;
   font: 15px/1.7 system-ui;
 }
@@ -76,7 +91,7 @@ footer {
   color: #567370;
 }
 a {
-  color: #007965;
+  color: var(--green);
 }
 #account {
   overflow-wrap: anywhere;

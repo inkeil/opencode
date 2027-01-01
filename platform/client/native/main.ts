@@ -1,6 +1,6 @@
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
-import { address, ClientError, current, login, logout, nativeRenew, nativeSession, origin, request, saved, summary, type Summary } from "../account"
+import { address, ClientError, current, defaultBrand, login, logout, nativeRenew, nativeSession, origin, request, saved, summary, type Summary } from "../account"
 import { authorize, refresh, revoke, supportsDeviceLogin, type Refresh } from "../oauth"
 import { prepareLayout } from "./layout"
 import { connect } from "../opencode"
@@ -112,8 +112,12 @@ async function signOut(explicit = false) {
   }
 }
 
+function workspaceBrand() {
+  return appearance ?? (!brandID && origin === fallback ? defaultBrand : undefined)
+}
+
 async function enter(data: Summary) {
-  const service = await connect(current(), data, { home, name: appearance?.name })
+  const service = await connect(current(), data, { home, name: workspaceBrand()?.name })
   if (!service.alive()) {
     await service.close()
     throw new ClientError("本机工作区服务连接中断，请重试")
@@ -383,7 +387,7 @@ async function showWorkspace(service: Service) {
             console.log("DISPLAY " + JSON.stringify({ brand: next.brand, config: next.config }))
           }
         }
-        return Response.json({ display: appearance }, { headers: { "Cache-Control": "no-store" } })
+        return Response.json({ display: workspaceBrand() }, { headers: { "Cache-Control": "no-store" } })
       }
       if (input.action === "workspace-overview")
         return Response.json(state.next || state.returning ? {} : service.overview ?? {}, { headers: { "Cache-Control": "no-store" } })
@@ -443,7 +447,7 @@ async function showWorkspace(service: Service) {
     app = Bun.spawn([desktop, "--plugin-dir", directory, "--server", service.ready, "--app-id=OpenCode.Prism"], {
       // Keep the validated gateway label available even if the launcher
       // cannot create or refresh its optional logo / About snapshot.
-      env: { ...service.env, PRISM_ABOUT: about, PRISM_WORKSPACE_NAME: appearance?.name || "工作区" },
+      env: { ...service.env, PRISM_ABOUT: about, PRISM_WORKSPACE_NAME: workspaceBrand()?.name || "工作区" },
       stdin: "ignore",
       stdout: "ignore",
       stderr: "ignore",

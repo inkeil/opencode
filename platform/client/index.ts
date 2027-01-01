@@ -1,4 +1,4 @@
-import { ClientError, current, login, logout, origin, requireModel, summary, type Summary } from "./account"
+import { ClientError, current, defaultBrand, login, logout, origin, requireModel, summary, type Summary } from "./account"
 import { authorize } from "./oauth"
 import { connect } from "./opencode"
 
@@ -64,7 +64,7 @@ async function main() {
     }
     return
   }
-  console.log("工作区命令行\nlogin | status | use 工作区ID [模型] | run 提问 | tui | desktop | logout")
+  console.log(defaultBrand.name + " · 工作区命令行\nlogin | status | use 工作区ID [模型] | run 提问 | tui | desktop | logout")
 }
 main().catch((err) => {
   console.error(err instanceof ClientError ? err.message : "客户端启动失败，请检查可执行文件和本地权限")

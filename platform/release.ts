@@ -26,6 +26,10 @@ export function validVersion(value: unknown): value is string {
   )
 }
 
+export function installerName(prefix: string, version: string, channel: string) {
+  return `${prefix}-${version}-${channel}-windows-x64.exe`
+}
+
 export function compareVersions(a: string, b: string) {
   const right = b.split(".").map(Number)
   for (const [i, n] of a.split(".").entries()) {

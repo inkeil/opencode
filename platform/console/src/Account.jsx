@@ -1,85 +1,80 @@
 import { useState } from "react"
 import { Mail, LockKeyhole, Eye, EyeOff, ArrowRight, LoaderCircle, Plus, Globe2, Monitor } from "lucide-react"
+import universityLogo from "../public/huanghuai-university.png?inline"
 import { useConsole } from "./context"
-import { Announcement, BrandIcon, Credits, useBrand } from "./Brand"
-import { QuickLogin, useQuickLogin } from "./QuickLogin"
+import { Announcement, BrandIcon, Credits, defaultBrand, useBrand } from "./Brand"
+import { QuickLogin, useLoginProviders, useQuickLogin } from "./QuickLogin"
 import LoginMethods from "./LoginMethods"
 import { Button, Badge, CopyValue, Modal, Panel, Field, Empty, Notice, Search, date } from "./ui"
 
 function LoginArt() {
   return (
-    <svg aria-hidden="true" className="w-full max-w-[540px]" viewBox="0 0 520 396" fill="none">
-      <defs>
-        <linearGradient id="glass" x2="0.8" y2="1">
-          <stop stopColor="var(--brand-light)" stopOpacity=".85" />
-          <stop offset=".55" stopColor="var(--brand)" stopOpacity=".42" />
-          <stop offset="1" stopColor="var(--brand-light)" stopOpacity=".75" />
-        </linearGradient>
-        <pattern id="dots" width="24" height="24" patternUnits="userSpaceOnUse">
-          <circle cx="1" cy="1" r="1" fill="white" opacity=".23" />
-        </pattern>
-      </defs>
-      <rect width="520" height="396" fill="url(#dots)" />
-      <g opacity=".4" stroke="var(--brand-light)" strokeDasharray="4 6">
-        <path d="M28 256 477 50M480 280 20 70M260 11V391M28 176 480 382M484 182 40 382" />
-      </g>
-      {Array.from({ length: 9 }, (_, i) => (
-        <g
+    <svg
+      aria-hidden="true"
+      className="pointer-events-none absolute inset-x-0 bottom-0 -z-10 h-[32%] w-full"
+      viewBox="0 0 600 210"
+      preserveAspectRatio="none"
+      stroke="var(--brand-light)"
+      strokeWidth=".85"
+      fill="none"
+    >
+      {Array.from({ length: 22 }, (_, i) => (
+        <path
           key={i}
-          transform={"translate(0 " + (i * -15 + 124) + ")"}
-          stroke="var(--brand-light)"
-          strokeWidth=".9"
-          strokeLinejoin="round"
-        >
-          <path
-            d="m260 35 172 80-172 81-172-81Z"
-            fill="url(#glass)"
-            fillOpacity={i === 8 ? 0.85 : 0.21}
-            strokeOpacity={i === 8 ? 1 : 0.42}
-          />
-          <path d="m88 115 172 81 172-81v9l-172 82-172-82Z" fill="url(#glass)" fillOpacity=".28" strokeOpacity=".4" />
-          <path d="M260 196v10" strokeOpacity=".6" />
-        </g>
-      ))}
-      {[
-        [88, 119],
-        [432, 119],
-        [260, 330],
-        [260, 39],
-      ].map(([x, y]) => (
-        <circle key={x + y} cx={x} cy={y} r="3.5" fill="white" />
+          d={`M-10 ${30 + i * 5} C160 ${240 - i * 7} 344 ${8 + i * 10} 610 ${85 - i * 3}`}
+          opacity={0.28 - i * 0.009}
+        />
       ))}
     </svg>
   )
 }
+
 export function LoginLayout({ children, wide }) {
   const { brand } = useBrand()
+  const campus = brand.name === defaultBrand.name && brand.vendor === defaultBrand.vendor
   return (
     <main className="grid min-h-dvh bg-white md:grid-cols-[46%_minmax(0,1fr)]">
-      <div className="artwork hidden flex-col justify-between p-10 text-white md:flex xl:p-16">
-        <div className="flex items-center gap-3 text-xl font-semibold">
-          <BrandIcon logoUrl={brand.logoUrl} className="size-9" />
-          <span className="wrap-anywhere">{brand.name}</span>
-        </div>
-        <div className="flex flex-col items-center py-8">
-          <LoginArt />
-          <div className="mt-5 text-center">
-            {brand.subtitle && (
-              <h2 className="text-[26px] font-semibold tracking-tight wrap-anywhere lg:text-3xl">{brand.subtitle}</h2>
-            )}
-            {!wide && (
-              <p className="mt-3 text-[14px] leading-relaxed text-white/80">集中管理模型接入、成员权限与用量预算</p>
-            )}
+      <div
+        className="artwork relative isolate hidden min-w-0 flex-col p-10 text-center text-white md:flex xl:p-14"
+        data-campus={(campus && brand.accent.toLowerCase() === defaultBrand.accent.toLowerCase()) || undefined}
+      >
+        <LoginArt />
+        <div className="my-auto flex flex-col items-center pt-10 pb-20 wrap-anywhere">
+          <div className={campus ? "drop-shadow-xl" : "rounded-xl bg-white p-1.5 shadow-xl"}>
+            <BrandIcon logoUrl={brand.logoUrl} className="size-28 lg:size-36" />
           </div>
+          <h2 className="mt-9 text-4xl leading-tight font-semibold tracking-wide lg:text-5xl">{brand.name}</h2>
+          {campus && (
+            <>
+              <p lang="en" className="mt-3 text-xs font-medium tracking-[0.2em] text-white/85 uppercase lg:text-sm">
+                Smart Huanghuai
+              </p>
+              <div aria-hidden="true" className="mt-6 h-0.5 w-12 bg-[#f3ad00]" />
+            </>
+          )}
+          {brand.subtitle && <p className="mt-6 text-lg leading-relaxed text-white/90 lg:text-xl">{brand.subtitle}</p>}
         </div>
-        <div>
-          <Credits className="text-white/80" />
-        </div>
+        {campus ? (
+          <footer className="flex flex-col items-center gap-3">
+            <div className="flex items-center gap-3 text-left">
+              <img src={universityLogo} className="size-10 rounded-full" alt="" />
+              <div>
+                <p className="font-semibold tracking-[0.25em]">{brand.vendor}</p>
+                <p lang="en" className="text-[10px] tracking-wider text-white/80 uppercase">
+                  Huanghuai University
+                </p>
+              </div>
+            </div>
+            {brand.copyright && <p className="text-xs text-white/80">{brand.copyright}</p>}
+          </footer>
+        ) : (
+          <Credits className="justify-center text-white/80" />
+        )}
       </div>
       <div className="flex min-w-0 items-center justify-center p-6">
         <div className={wide ? "w-full max-w-[420px]" : "w-full max-w-[360px]"}>
           <div className="mb-8 flex items-center gap-3 md:hidden">
-            <BrandIcon logoUrl={brand.logoUrl} className="size-10" />
+            <BrandIcon logoUrl={brand.logoUrl} className="size-12" />
             <div className="min-w-0 wrap-anywhere">
               <p className="text-lg font-semibold">{brand.name}</p>
               {brand.subtitle && <p className="text-[13px] text-slate-500">{brand.subtitle}</p>}
@@ -137,12 +132,20 @@ export function Login({ error, logoutUrl }) {
 
 export function LoginForm({ error, busy, submitting, pending, onStart, onLogin }) {
   const [visible, show] = useState(false)
+  const providers = useLoginProviders()
+  const campus = providers.primary.length > 0
   function submit(e) {
     e.preventDefault()
     if (!busy) onLogin(Object.fromEntries(new FormData(e.currentTarget)))
   }
   return (
     <>
+      {error && (
+        <Notice tone="red" className="mb-4">
+          {error}
+        </Notice>
+      )}
+      <QuickLogin primary providers={providers.primary} busy={busy} pending={pending} onStart={onStart} />
       <form onSubmit={submit} className="space-y-5">
         <Field label="邮箱">
           <div className="relative">
@@ -180,8 +183,12 @@ export function LoginForm({ error, busy, submitting, pending, onStart, onLogin }
             </button>
           </div>
         </Field>
-        {error && <Notice tone="red">{error}</Notice>}
-        <Button type="submit" className="mt-1 h-11 w-full text-[15px]" disabled={busy}>
+        <Button
+          type="submit"
+          variant={campus ? "secondary" : "primary"}
+          className="mt-1 h-11 w-full text-[15px]"
+          disabled={busy}
+        >
           {submitting ? (
             <>
               <LoaderCircle size={17} className="animate-spin" />
@@ -189,13 +196,16 @@ export function LoginForm({ error, busy, submitting, pending, onStart, onLogin }
             </>
           ) : (
             <>
-              登录 <ArrowRight size={17} />
+              {campus ? "邮箱登录" : "登录"} <ArrowRight size={17} />
             </>
           )}
         </Button>
       </form>
-      <QuickLogin busy={busy} pending={pending} onStart={onStart} />
-      <p className="mt-6 text-center text-[13px] text-slate-500">没有账号或忘记密码？请联系平台管理员</p>
+      {providers.failed && <Notice className="mt-4">暂时无法加载快捷登录方式，你可以使用邮箱登录。</Notice>}
+      <QuickLogin providers={providers.others} busy={busy} pending={pending} onStart={onStart} />
+      <p className="mt-6 text-center text-[13px] text-slate-500">
+        {campus ? "登录遇到问题？请联系平台管理员" : "没有账号或忘记密码？请联系平台管理员"}
+      </p>
     </>
   )
 }
@@ -239,23 +249,26 @@ export function Settings() {
     <div className="space-y-5">
       <Panel
         title="账号安全"
+        description={s.user.campus && "校园账号和密码由学校统一管理。如需修改密码，请前往学校统一身份认证平台。"}
         actions={
-          <Button
-            variant="secondary"
-            onClick={() => {
-              set(true)
-              setError("")
-            }}
-          >
-            <LockKeyhole size={15} />
-            修改密码
-          </Button>
+          !s.user.campus && (
+            <Button
+              variant="secondary"
+              onClick={() => {
+                set(true)
+                setError("")
+              }}
+            >
+              <LockKeyhole size={15} />
+              修改密码
+            </Button>
+          )
         }
       >
         <div className="flex flex-wrap gap-x-16 gap-y-4 px-5 pb-6">
           {[
-            ["账号邮箱", s.user.email],
-            ["账号类型", s.user.root ? "平台管理员" : "普通账号"],
+            s.user.campus ? ["校园账号", s.user.campusId] : ["账号邮箱", s.user.email],
+            ["账号类型", s.user.root ? "平台管理员" : s.user.campus ? "校园身份" : "普通账号"],
             ...(s.user.root ? [["当前数据库", s.database === "postgres" ? "PostgreSQL" : "SQLite"]] : []),
           ].map(([k, v]) => (
             <div key={k}>
@@ -307,7 +320,7 @@ export function Settings() {
           </div>
         ))}
       </Panel>
-      {show && (
+      {show && !s.user.campus && (
         <Modal title="修改密码" description="保存后，所有设备都需要重新登录。" onClose={() => set(false)}>
           <form className="space-y-4" onSubmit={save}>
             {["password", "repeat"].map((v, i) => (

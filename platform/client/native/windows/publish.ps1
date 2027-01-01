@@ -43,7 +43,8 @@ $workspace = if ($WorkDirectory) { $ExecutionContext.SessionState.Path.GetUnreso
 $work = Join-Path $workspace ('release-' + [guid]::NewGuid().ToString('N'))
 $null = [IO.Directory]::CreateDirectory($work)
 $public = Join-Path $work 'release-public.pem'
-$setup = Join-Path $work "Prism-$ClientVersion-$Channel.exe"
+$name = if ($Preset) { Get-PrismInstallerName $settings } else { "Prism-$ClientVersion-$Channel.exe" }
+$setup = Join-Path $work $name
 $rsa = [Security.Cryptography.RSA]::Create()
 try {
     $pem = [IO.File]::ReadAllText($key)

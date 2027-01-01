@@ -135,7 +135,6 @@ if ($package.packageManager -match '^bun@(\d+\.\d+\.\d+)' -and $bunVersion -ne $
     throw "Bun 版本 $bunVersion 与仓库指定的 $($package.packageManager) 不一致。"
 }
 
-Write-Host "Prism $ClientVersion ($Channel) / OpenCode $version / Bun $bunVersion"
 Write-Host 'PRISM_STAGE=brand'
 $app = $vendor = $copyright = 'OpenCode Prism'
 $brandId = ''
@@ -147,6 +146,7 @@ if ($settings) {
     $brandId = $settings.brand.id
     $signature = "prism-windows-x64-v3/$Channel/$brandId"
 }
+Write-Host "$app $ClientVersion ($Channel) / OpenCode $version / Bun $bunVersion"
 @"
 !define APP "$app"
 !define BRAND_ID "$brandId"
@@ -170,6 +170,11 @@ foreach ($path in $runtime) {
     $null = [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($target))
     $source = if ($path -eq 'opencode-desktop.exe') { "$build\loader.exe" } else { Join-Path $desktop $path }
     Copy-Item -LiteralPath $source -Destination $target
+}
+# Use the same validated image as the tray without changing the workspace template.
+if ($settings -and ($settings.icon -or $settings.logo)) {
+    $image = if ($settings.icon) { $settings.icon } else { $settings.logo }
+    [IO.File]::WriteAllBytes("$stage\desktop\notification-icon.png", [Convert]::FromBase64String($image.Substring(22)))
 }
 $null = [IO.Directory]::CreateDirectory("$stage\runtime")
 Copy-Item -LiteralPath $bun, $license -Destination "$stage\runtime"

@@ -100,6 +100,30 @@ async function get(id: string) {
   return (await rows<Provider>("select * from login_providers where id=?", id))[0]
 }
 
+// Keep mutable admission policy separate from the sealed provider configuration.
+async function saveEnrollment(input: Input, id: string, actor: string) {
+  if (input.autoRegister === undefined) return
+  if (typeof input.autoRegister !== "boolean" || input.type !== "cas")
+    fail(400, "仅校园统一认证支持首次登录自动开通")
+  if (!input.autoRegister) {
+    if ((await run("delete from campus_enrollment where provider=?", id)).changes)
+      await log(0, actor, "关闭校园自动开通", id)
+    return
+  }
+  const { defaultSpace: space, initialBudget: budget } = input
+  if (typeof space !== "number" || !Number.isSafeInteger(space) || space < 1 ||
+      !(await rows("select 1 from spaces where id=? and status='正常'", space)).length)
+    fail(400, "请选择正常使用的默认工作区")
+  if (typeof budget !== "number" || !Number.isSafeInteger(budget) || budget < 1 || budget > 100000000)
+    fail(400, "初始个人月预算须为 1 至 100000000 的整数")
+  await run(
+    `insert into campus_enrollment(provider,space,budget) values(?,?,?)
+     on conflict(provider) do update set space=excluded.space,budget=excluded.budget`,
+    id, space, budget,
+  )
+  await log(space, actor, "设置校园自动开通", id + " · 普通成员 · " + budget + " 点/月")
+}
+
 async function save(input: Input, id: string, previous?: Provider) {
   if (input.editing !== !!previous) fail(409, "标识已存在或登录方式已删除，请刷新")
   const name = field(input, "name", 50)
@@ -137,20 +161,29 @@ export async function identityAction(
   origin: string,
 ) {
   if (action === "登录方式") {
-    const list = await rows<Provider & { bound: number }>(
-      "select p.*,case when i.email is null then 0 else 1 end as bound from login_providers p left join login_identities i on i.provider=p.id and i.email=? where ?=1 or p.enabled=1 or i.email is not null order by p.id",
+    const list = await rows<Provider & { bound: number; managed: string | null; space: number | null; budget: number | null }>(
+      `select p.*,case when i.email is null then 0 else 1 end as bound,c.email managed,e.space,e.budget
+       from login_providers p left join login_identities i on i.provider=p.id and i.email=?
+       left join campus_accounts c on c.provider=i.provider and c.email=i.email
+       left join campus_enrollment e on e.provider=p.id
+       where ?=1 or p.enabled=1 or i.email is not null order by p.id`,
       user.email,
       user.root,
     )
     return {
       admin: !!user.root,
       callbackBase: origin + base,
+      spaces: user.root ? await rows("select id,name,status from spaces order by id") : undefined,
       providers: list.map((p) => ({
         ...(user.root ? { ...config(JSON.parse(p.config)), scope: p.scope, configured: !!p.sealed } : {}),
+        ...(user.root && JSON.parse(p.config).type === "cas"
+          ? { autoRegister: !!p.space, defaultSpace: p.space ?? 0, initialBudget: p.budget ?? 1000 }
+          : {}),
         id: p.id,
         name: p.name,
         enabled: !!p.enabled,
         bound: !!p.bound,
+        managedBinding: !!p.managed,
       })),
     }
   }
@@ -161,9 +194,13 @@ export async function identityAction(
   if ((action === "保存登录方式" || action === "登录方式状态") && typeof input.enabled !== "boolean")
     fail(400, "请选择启用状态")
   const previous = await get(id)
-  if (action === "保存登录方式") await save(input, id, previous)
-  else if (!previous) fail(404, "登录方式不存在")
+  if (action === "保存登录方式") {
+    await save(input, id, previous)
+    await saveEnrollment(input, id, user.email)
+  } else if (!previous) fail(404, "登录方式不存在")
   else if (action === "解绑登录方式") {
+    if ((await rows("select 1 from campus_accounts where email=? and provider=?", user.email, id)).length)
+      fail(403, "不能解绑用于开通账号的校园身份")
     if (!(await run("delete from login_identities where provider=? and email=?", id, user.email)).changes)
       fail(409, "当前账号尚未绑定")
   } else if (action === "删除登录方式") {
@@ -220,7 +257,11 @@ export async function begin(input: Input, sid: string, origin: string) {
   if (!provider?.enabled) fail(404, "登录方式已停用")
   const bind = input.mode === "bind"
   if (!bind && input.mode !== "login") fail(400, "请选择登录或绑定")
-  if (bind && !(await account(sid))) fail(401, "请先登录再绑定")
+  if (bind) {
+    const actor = await account(sid)
+    if (!actor) fail(401, "请先登录再绑定")
+    if (actor.campus) fail(403, "校园自动开通账号仅使用原校园身份登录")
+  }
   const back = !bind && input.query ? "/oauth/authorize" + desktopRequest(input.query).query : "/"
   const cfg = config(JSON.parse(provider.config))
   const mobile = input.mobile === true
@@ -312,6 +353,25 @@ async function subjectFor(p: Provider, cfg: OAuth, flow: Flow, code: string, ori
   throw Error()
 }
 
+// Called only inside the serialized callback transaction after successful verification.
+// Existing links, including disabled accounts and removed members, never enter this path.
+async function enroll(provider: string, subject: string) {
+  const [policy] = await rows<{ space: number; budget: number; status: string }>(
+    "select e.space,e.budget,s.status from campus_enrollment e join spaces s on s.id=e.space where e.provider=?",
+    provider,
+  )
+  if (!policy) return
+  if (policy.status !== "正常") fail(409, "默认工作区暂不可用")
+  // An opaque, non-deliverable account ID cannot collide with a student's actual email.
+  const email = crypto.randomUUID().replaceAll("-", "") + "@campus.invalid"
+  await run("insert into users(email,password,root) values(?,null,0)", email)
+  await run("insert into login_identities(provider,subject,email) values(?,?,?)", provider, subject, email)
+  await run("insert into campus_accounts(email,provider) values(?,?)", email, provider)
+  await run("insert into members(space,email,role,budget) values(?,?,'成员',?)", policy.space, email, policy.budget)
+  await log(policy.space, email, "校园首次开通", provider + " · 成员 · " + policy.budget + " 点/月")
+  return email
+}
+
 type Result = { status: "bound" | "conflict" | "login" | "unbound" | "failed" | "denied"; token?: string }
 async function complete(flow: Flow, subject: string): Promise<Result> {
   const p = await get(flow.id)
@@ -323,18 +383,20 @@ async function complete(flow: Flow, subject: string): Promise<Result> {
   )
   if (flow.sid) {
     const actor = await account(flow.sid)
-    if (!actor) return { status: "failed" }
+    if (!actor || actor.campus) return { status: "failed" }
     if (owner || (await rows("select 1 from login_identities where provider=? and email=?", p.id, actor.email)).length)
       return { status: "conflict" }
     await run("insert into login_identities(provider,subject,email) values(?,?,?)", p.id, subject, actor.email)
     await log(0, actor.email, "绑定登录方式", p.id)
     return { status: "bound" }
   }
-  if (!owner) return { status: "unbound" }
-  if (!(await rows("select 1 from users where email=? and status='正常'", owner.email)).length)
+  const campus = JSON.parse(p.config).type === "cas"
+  const email = owner?.email ?? (campus ? await enroll(p.id, subject) : undefined)
+  if (!email) return { status: "unbound" }
+  if (owner && !(await rows("select 1 from users where email=? and status='正常'", email)).length)
     return { status: "failed" }
-  const token = await newSession(owner.email, "快捷登录 " + p.id)
-  if (JSON.parse(p.config).type === "cas")
+  const token = await newSession(email, "快捷登录 " + p.id)
+  if (campus)
     await run("insert into cas_sessions(hash,provider) values(?,?)", hash(token), p.id)
   return { status: "login", token }
 }

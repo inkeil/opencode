@@ -273,7 +273,7 @@ impl Theme {
         if source.is_empty() {
             return None;
         }
-        let path = directory()?.join(format!("{}.ico", hash(source)));
+        let path = directory()?.join(format!("{}-dpi.ico", hash(source)));
         if !path.is_file() {
             store(&path, &ico(decode(source).ok()?)).ok()?;
         }
@@ -316,7 +316,7 @@ fn decode(value: &str) -> io::Result<DynamicImage> {
 
 // Keep 32-bit DIB frames and an AND mask for legacy shell readers.
 fn ico(image: DynamicImage) -> Vec<u8> {
-    const SIZES: [u32; 7] = [16, 24, 32, 48, 64, 128, 256];
+    const SIZES: [u32; 10] = [16, 20, 24, 32, 40, 48, 64, 96, 128, 256];
     let mut out = vec![0, 0, 1, 0, SIZES.len() as u8, 0];
     let mut offset = 6 + SIZES.len() as u32 * 16;
     for edge in SIZES {
@@ -374,10 +374,12 @@ mod tests {
     }
 
     #[test]
-    fn shell_icon_contains_seven_complete_dib_frames() {
+    fn shell_icon_contains_taskbar_and_tray_dib_frames() {
         let bytes = ico(DynamicImage::new_rgba8(2, 1));
-        assert_eq!(&bytes[..6], &[0, 0, 1, 0, 7, 0]);
-        let mut cursor = 6 + 7 * 16;
+        assert_eq!(&bytes[..6], &[0, 0, 1, 0, 10, 0]);
+        let mut cursor = 6 + 10 * 16;
+        assert_eq!(bytes[6..cursor].chunks_exact(16).map(|entry| entry[0]).collect::<Vec<_>>(),
+            [16, 20, 24, 32, 40, 48, 64, 96, 128, 0]);
         for entry in bytes[6..cursor].chunks_exact(16) {
             assert_eq!(
                 u32::from_le_bytes(entry[12..16].try_into().unwrap()) as usize,

@@ -46,7 +46,13 @@ CRCCheck force
 
 Name "${APP}"
 OutFile "${OUT}"
-InstallDir "$LOCALAPPDATA\Programs\OpenCode Prism"
+; Only change the default for fresh campus installs. Registered upgrades
+; still use the existing directory, including custom installation paths.
+!if "${MAIN_EXE}" == "SmartHuanghuai.exe"
+  InstallDir "$LOCALAPPDATA\Programs\SmartHuanghuai"
+!else
+  InstallDir "$LOCALAPPDATA\Programs\OpenCode Prism"
+!endif
 InstallDirRegKey HKCU "${ARP}" "InstallLocation"
 ShowInstDetails nevershow
 ShowUninstDetails nevershow

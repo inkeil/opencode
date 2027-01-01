@@ -64,6 +64,14 @@ function Read-PrismPreset([string]$Path) {
     return $data
 }
 
+# Use only validated preset fields. Older presets retain their display-name filenames.
+function Get-PrismInstallerName([Collections.IDictionary]$Settings) {
+    if ($Settings.brand['filePrefix']) {
+        return "$($Settings.brand.filePrefix)-$($Settings.version)-$($Settings.channel)-windows-x64.exe"
+    }
+    return "$($Settings.brand.name)-$($Settings.version)-$($Settings.channel).exe"
+}
+
 # A matching version alone is insufficient: the upstream CLI ignores the
 # project alias. Run the exact binary selected for the workspace, with its
 # local server, settings, database and logs isolated from user profiles.

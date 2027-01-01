@@ -3,7 +3,7 @@ import { lstat, readFile, readdir } from "node:fs/promises"
 import { crc32 } from "node:zlib"
 import { path } from "./database"
 import { fail, hash, log, rows, run, transaction } from "./store"
-import { compareVersions, digest, regular, releaseKey, validRelease, validVersion, type Release } from "./release"
+import { compareVersions, digest, installerName, regular, releaseKey, validRelease, validVersion, type Release } from "./release"
 
 type Actor = { email: string; root: number }
 type Input = Record<string, unknown>
@@ -22,11 +22,11 @@ const keyfile = Bun.env.PLATFORM_RELEASE_PUBLIC_KEY_FILE || path + ".release.pub
 const defaults = {
   brand: {
     id: "default",
-    name: "OpenCode Prism",
-    filePrefix: "",
-    subtitle: "智能体工作台",
-    accent: "#335cff",
-    vendor: "",
+    name: "数智黄淮",
+    filePrefix: "SmartHuanghuai",
+    subtitle: "黄淮学院智能体工作台",
+    accent: "#004E8C",
+    vendor: "黄淮学院",
     copyright: "",
   },
   config: {
@@ -109,17 +109,28 @@ function imageUrl(content: string) {
   return content ? "/api/client/logo/" + hash(content) : ""
 }
 
+// Use the same validated PNG for the browser and exported Windows presets.
+const defaultLogo = image(
+  "data:image/png;base64," + (await readFile(join(import.meta.dir, "web", "huanghuai.png"), "base64")),
+)
+const campusBrand = { ...defaults.brand, logoUrl: imageUrl(defaultLogo) }
+
 export async function settings(origin = "") {
   const [entry] = await rows<Setting>(
     "select d.revision,d.brand,d.config,d.logo,w.config packaging,w.logo icon from client_settings d left join client_settings w on w.slot='windows' where d.slot='desktop'",
   )
   const stored = JSON.parse(entry?.brand || "{}")
   const brand = { ...defaults.brand }
+  if (entry) {
+    // A saved brand predating these fields keeps the original executable and publisher defaults.
+    brand.filePrefix = ""
+    brand.vendor = ""
+  }
   for (const key of Object.keys(brand) as (keyof typeof brand)[]) {
     if (typeof stored?.[key] === "string") brand[key] = stored[key]
   }
   const config: typeof defaults.config = { ...defaults.config, ...JSON.parse(entry?.config || "{}") }
-  const logo = entry?.logo || ""
+  const logo = entry?.logo || (brand.name === defaults.brand.name ? defaultLogo : "")
   const icon = entry?.icon || ""
   const packaging: { origin: string; allowServerChange: boolean } = entry?.packaging
     ? JSON.parse(entry.packaging)
@@ -184,7 +195,7 @@ async function save(input: Input, actor: Actor, origin: string) {
     showQuickStart: flag("showQuickStart"),
     colorIcons: flag("colorIcons"),
   }
-  const logo = input.logo === undefined ? prev.logo : image(input.logo)
+  const logo = input.logo === undefined ? (prev.logo === defaultLogo ? "" : prev.logo) : image(input.logo)
   const icon = input.icon === undefined ? prev.icon : image(input.icon)
   const values = [crypto.randomUUID(), JSON.stringify(brand), JSON.stringify(config), logo]
   const saved =
@@ -342,7 +353,7 @@ export async function clientAction(action: string, input: Input, current: () => 
     const { revision, brand, config, icon, packaging } = await settings(origin)
     const list = await inventory()
     await admin()
-    return { revision, brand, config, icon: icon ? "data:image/png;base64," + icon : "", packaging, ...list }
+    return { revision, brand, campusBrand, config, icon: icon ? "data:image/png;base64," + icon : "", packaging, ...list }
   }
   if (action === "保存客户端配置") return transaction(async () => save(input, await admin(), origin))
   const { channel, version, sha256 } = input
@@ -442,14 +453,23 @@ export async function clientRoute(req: Request) {
         sha,
       )) {
         const item = await readManifest(name(row), key)
-        if (item && item.sha256 === sha && (await verifiedFile(item)))
+        if (item && item.sha256 === sha && (await verifiedFile(item))) {
+          const [job] = await rows<{ preset: string }>(
+            "select preset from client_builds where state='已完成' and channel=? and version=? and sha256=?",
+            item.channel, item.version, sha,
+          )
+          const prefix = job ? job.preset && brandPrefix(JSON.parse(job.preset).brand.filePrefix) : brandPrefix(brand.filePrefix)
+          const filename = prefix
+            ? installerName(prefix, item.version, item.channel)
+            : "Prism-" + item.version + "-windows-x64.exe"
           return new Response(Bun.file(asset(item)), {
             headers: {
               ...headers,
               "Content-Type": "application/octet-stream",
-              "Content-Disposition": 'attachment; filename="Prism-' + item.version + '-windows-x64.exe"',
+              "Content-Disposition": 'attachment; filename="' + filename + '"',
             },
           })
+        }
       }
   }
   fail(404, "资源不存在")

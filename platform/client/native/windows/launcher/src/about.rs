@@ -1,6 +1,6 @@
 //! A per-launch snapshot for the native Settings > About page. It contains
 //! only presentation fields, never a URL, credential, path, or signing key.
-use crate::{Build, NAME, managed::Theme};
+use crate::{Build, managed::Theme};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use serde_json::json;
 use std::io::{self, Write};
@@ -26,7 +26,7 @@ impl About {
     pub fn publish(&mut self, build: &Build, theme: Option<&Theme>) -> io::Result<()> {
         let brand = theme.map(|t| &t.brand);
         let mut bytes = serde_json::to_vec(&json!({
-            "name":brand.map_or(NAME,|b|b.name.as_str()),
+            "name":brand.map_or(build.display_name(),|b|b.name.as_str()),
             "subtitle":brand.map_or("",|b|b.subtitle.as_str()),
             "accent":brand.map_or("#2261C6",|b|b.accent.as_str()),
             "vendor":brand.map_or("",|b|b.vendor.as_str()),

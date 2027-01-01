@@ -1,5 +1,5 @@
 use crate::{
-    Build, NAME,
+    Build,
     bridge::{Host, Window},
     browse,
     managed::{self, Installer, Theme},
@@ -255,7 +255,7 @@ impl App {
 
     fn brand(&mut self, theme: Option<Theme>, sync: bool) {
         let home = managed::is_home(&self.build, &self.server);
-        let product = self.build.preset["brand"]["name"].as_str().unwrap_or(NAME);
+        let product = self.build.display_name();
         let view = &mut self.view;
         view.name = theme
             .as_ref()

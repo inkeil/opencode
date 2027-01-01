@@ -72,7 +72,13 @@ impl Display {
         )
     }
 
-    fn name(&self) -> &str {
+    pub fn logo_png(&self) -> Option<&[u8]> {
+        // Only expose the PNG that passed the size and decode checks above.
+        self.logo.as_ref()?;
+        self.source.splitn(2, |byte| *byte == b'\n').nth(1)
+    }
+
+    pub fn name(&self) -> &str {
         self.fields["name"].as_str().unwrap_or_default()
     }
 }

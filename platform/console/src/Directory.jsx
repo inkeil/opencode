@@ -25,11 +25,13 @@ function DirectoryList({ workspace, records }) {
   const term = query.trim().toLowerCase()
   const rows = records.filter((item) => {
     if (status ? status !== item.status : item.status === "已删除") return false
-    return (workspace ? item.name + " #" + item.id : item.email).toLowerCase().includes(term)
+    return (workspace ? item.name + " #" + item.id : item.email + " " + (item.campusId || ""))
+      .toLowerCase()
+      .includes(term)
   })
   const titles = workspace
     ? ["工作区", "成员", ...(commercial ? ["套餐", "余额（点）"] : []), "状态", "操作"]
-    : ["邮箱", "权限", "关联工作区", "有效密钥", "状态", "操作"]
+    : ["账号", "权限", "关联工作区", "有效密钥", "状态", "操作"]
 
   function clear() {
     setQuery("")
@@ -39,7 +41,7 @@ function DirectoryList({ workspace, records }) {
   async function change(item, verb) {
     const title = verb + label
     const restore = verb === "恢复"
-    const name = workspace ? item.name + " #" + item.id : item.email
+    const name = workspace ? item.name + " #" + item.id : item.campusId || item.email
     const scope = workspace
       ? "该工作区有 " +
         num(item.members) +
@@ -58,7 +60,7 @@ function DirectoryList({ workspace, records }) {
   }
 
   function actions(item) {
-    if (item.email === s.user.email)
+    if (!item.campus && item.email === s.user.email)
       return (
         <Button variant="link" size="sm" onClick={() => go("个人设置")}>
           修改密码
@@ -69,7 +71,7 @@ function DirectoryList({ workspace, records }) {
     const deleted = item.status === "已删除"
     return (
       <div className="flex items-center justify-end gap-1">
-        {!deleted && (
+        {!deleted && !item.campus && (
           <Button variant="link" size="sm" disabled={busy} onClick={() => setDraft(item)}>
             {workspace ? "重命名" : "重置密码"}
           </Button>
@@ -120,7 +122,7 @@ function DirectoryList({ workspace, records }) {
             onChange={setQuery}
             maxLength={100}
             className="w-full sm:w-52"
-            placeholder={workspace ? "搜索工作区名称或编号" : "搜索邮箱"}
+            placeholder={workspace ? "搜索工作区名称或编号" : "搜索邮箱或校园账号"}
           />
           <select
             className="w-auto"
@@ -227,7 +229,19 @@ function DirectoryList({ workspace, records }) {
                   ) : (
                     <>
                       <td className="font-medium sm:min-w-36">
-                        {item.email}
+                        {item.campus ? (
+                          <>
+                            <div className="flex flex-wrap items-center gap-2">
+                              <Badge tone="blue">校园身份</Badge>
+                              <span className="wrap-anywhere">{item.campusId}</span>
+                            </div>
+                            <div className="mt-1 text-xs font-normal wrap-anywhere text-slate-500">
+                              内部标识 · {item.email}
+                            </div>
+                          </>
+                        ) : (
+                          item.email
+                        )}
                         {item.email === s.user.email && <div className="mt-0.5 text-xs text-slate-500">当前账号</div>}
                       </td>
                       <td>

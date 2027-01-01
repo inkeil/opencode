@@ -232,7 +232,7 @@ impl Icons {
     }
 
     pub fn tray(&self) -> HICON {
-        self.current.large
+        self.current.small
     }
 
     pub fn apply(&mut self, app: &Workspace) {

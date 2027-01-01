@@ -50,6 +50,16 @@ create table if not exists client_build_logs(
  primary key(job,step)
 );
 create table if not exists spaces(id integer primary key,name text unique,budget integer default 0,balance integer default 0 check(balance between 0 and 9000000000000),plan text,expires integer default 0,quota integer default 0,used integer default 0 check(used between 0 and quota),status text not null default '正常');
+create table if not exists campus_enrollment(
+ provider text primary key references login_providers(id) on delete cascade,
+ space integer not null references spaces(id),
+ budget integer not null check(budget between 1 and 100000000)
+);
+create table if not exists campus_accounts(
+ email text primary key references users(email) on delete cascade,
+ provider text not null,
+ foreign key(provider,email) references login_identities(provider,email)
+);
 create table if not exists members(space integer references spaces,email text references users,role text,budget integer default 0,primary key(space,email));
 create table if not exists removed_budgets(space integer references spaces,email text references users,budget integer not null,primary key(space,email));
 create table if not exists client_passes(
@@ -86,6 +96,8 @@ export const tables = [
   "login_providers",
   "login_identities",
   "spaces",
+  "campus_enrollment",
+  "campus_accounts",
   "members",
   "removed_budgets",
   "sessions",

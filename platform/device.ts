@@ -32,7 +32,7 @@ export function deviceAction(req: Request, action: string, data: Record<string, 
     }
     if (action === "退出" || action === "休眠") {
       await run("delete from sessions where hash=?", sid)
-      await log(0, account.email, action, "OpenCode 客户端")
+      await log(0, account.email, action, "桌面客户端")
       return json({})
     }
     if (action === "断开" && typeof data.pass === "string") {

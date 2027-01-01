@@ -77,7 +77,7 @@ foreach ($name in @(
     'server.ts','oauth.ts','identity.ts','cas.ts','management.ts','builds.ts','release.ts','store.ts','gateway.ts','device.ts','skills.ts','provider.ts','catalog.ts','directory.ts','billing.ts',
     'database.ts','migrate.ts','schema.ts','profile.ts','models-dev.json','model-test.ts',
     'client/model-order.ts','client/model-response.ts',
-    'web/app.js','web/console.css','web/prism.svg','web/index.html'
+    'web/app.js','web/console.css','web/huanghuai.png','web/huanghuai-university.png','web/index.html'
 )) {
     $files["app/$name"] = Join-Path $platform $name
 }

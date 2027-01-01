@@ -11,9 +11,12 @@ export async function directory() {
        order by s.id desc`,
     ),
     accounts: await rows(
-      `select u.email,u.root,u.status,coalesce(m.total,0) memberships,
+      `select u.email,u.root,u.status,i.subject "campusId",case when c.email is null then 0 else 1 end campus,
+       coalesce(m.total,0) memberships,
        coalesce(m.managed,0) managed,coalesce(k.total,0) "activeKeys"
        from users u
+       left join campus_accounts c on c.email=u.email
+       left join login_identities i on i.provider=c.provider and i.email=c.email
        left join (select email,count(*) total,count(case when role='管理员' then 1 end) managed from members group by email) m on m.email=u.email
        left join (select email,count(*) total from keys where revoked=0 group by email) k on k.email=u.email
        order by u.root desc,u.email`,
@@ -84,6 +87,8 @@ export async function directoryAction(
   if (target === email || user.root) fail(400, "不能管理本人或其他平台管理员账号")
   if (action === "重置密码") {
     if (user.status === "已删除") fail(409, "请先恢复账号")
+    if ((await rows("select 1 from campus_accounts where email=?", target)).length)
+      fail(403, "校园账号的密码由学校统一管理")
     if (!digest) fail(400, "请设置新密码")
     await run("update users set password=? where email=?", digest, target)
     await run("delete from sessions where email=?", target)

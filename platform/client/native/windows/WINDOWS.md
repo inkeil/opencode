@@ -1,4 +1,4 @@
-# OpenCode Prism Windows x64 打包
+# 数智黄淮（Smart Huanghuai）Windows x64 打包
 
 在仓库根目录用 64 位 PowerShell 7.2 或更新版本运行。首次构建启动器需要与上游一致的 Rust MSVC 工具链、Visual Studio C++ 生成工具、Windows SDK 和 Bun。使用已生成的工具包时无需安装 Rust。首次准备工具还需要支持 Zstandard 和 LZMA 的 `bsdtar.exe`。工具准备示例要求 `bsdtar --version` 包含 `libzstd` 和 `liblzma`。部分 Windows 自带的 `tar.exe` 无法解压下面的 NSIS 包。遇到此情况可用 7-Zip 解压同一个已校验的归档，再核对 `makensis.exe` 的哈希。
 
@@ -40,7 +40,7 @@ $cache = Join-Path (Split-Path -Parent (Get-Location).Path) '.prism-rust'
 
 升级到支持跨对话问答的版本时，使用本分支新构建的 CLI 和工作区模板，并更新离线工具包与 Docker 构建节点。只替换客户端脚本会沿用旧版 CLI 的中文分词。验收时在一个项目里发送「我们决定暂停知识库计划」，另开会话要求按「知识库」检索并核对原话，再切换到其他项目确认默认范围看不到这条记录。
 
-后台的「文件名前缀」只需填写一次。填 `xinghe` 时，入口为 `xinghe.exe`，子程序、配套 DLL 和 CLI 版本文件使用相同前缀；项目配置同时兼容 `xinghe.json`、`xinghe.jsonc`、`.xinghe/` 和上游名称。文件名前缀仅从安装包读取，线上刷新不改变可执行文件路径或项目插件的发现范围。安装标识、用户数据目录、内部服务协议和第三方运行时名称保持不变。
+数智黄淮的默认文件名前缀为 `SmartHuanghuai`。主程序为 `SmartHuanghuai.exe`，工作区、配套 DLL 和 CLI 版本文件使用相同前缀。项目配置同时兼容 `SmartHuanghuai.json`、`SmartHuanghuai.jsonc`、`.SmartHuanghuai/` 和上游名称。自定义品牌沿用后台设置的前缀。客户端只读取安装包内的前缀，线上刷新不改变程序路径或项目插件的发现范围。安装标识、用户数据目录、内部服务协议和第三方运行时名称保持不变。
 
 每次同步上游后运行翻译检查。中文补充仅填上游缺项。若上游插件页结构改变，构建时会提示检查静态英文说明。Rune 修订不一致时运行 `Build-Launcher.ps1 -Tools $tools -SyncRune`，审核独立清单与锁文件的变化，重新测试、重建两组模板和构建节点。品牌、安装版本、通道、服务地址或更新公钥变化只需重新打包。
 
@@ -68,14 +68,18 @@ stamp.js
 
 ```powershell
 $tools = Join-Path (Split-Path -Parent (Get-Location).Path) '.prism-win-267'
-$out = Join-Path (Split-Path -Parent (Get-Location).Path) 'OpenCode-Prism-1.0.2-windows-x64-setup.exe'
-pwsh -NoProfile -File .\platform\client\native\windows\package.ps1 -Tools $tools -Output $out -ClientVersion 1.0.2 -Channel stable -ReleasePublicKey .\release-public.pem
+$preset = 'D:\Exports\preset.json'
+. .\platform\client\native\windows\preset.ps1
+$out = Join-Path (Split-Path -Parent (Get-Location).Path) (Get-PrismInstallerName (Read-PrismPreset $preset))
+pwsh -NoProfile -File .\platform\client\native\windows\package.ps1 -Tools $tools -Output $out -Preset $preset -ReleasePublicKey .\release-public.pem
 if ($LASTEXITCODE -ne 0) { throw "打包失败，退出码 $LASTEXITCODE" }
 ```
 
+将 `$preset` 指向后台导出的打包配置。数智黄淮稳定版的安装包名形如 `SmartHuanghuai-1.0.0-stable-windows-x64.exe`。没有文件名前缀的旧配置继续使用显示名、版本号和通道命名。
+
 把示例路径换成管理员分发的发布公钥（PEM SPKI，RSA 2048 至 4096 位）。没有公钥时可省略 `-ReleasePublicKey` 做本机试用。这样的安装包能显示版本提示，无法下载安装更新，需要手动换成带公钥的包才能接收后续升级。
 
-`-ClientVersion` 默认 `1.0.2`，与上游桌面和 CLI 版本独立。版本格式为三段十进制数，每段 0 至 65534，同一通道发布新包必须递增。`-Channel` 取 `stable`（默认）或 `beta`。脚本读取 `desktop\opencode-cli.version`，核对 `opencode-cli.exe --version`、仓库根 `package.json` 的版本和 Bun 版本，再用通用 Rust 模板生成带版本信息、品牌图标、公开配置及更新公钥的启动器。CLI 的版本检查也会写日志，脚本为它单独设置 XDG 目录。直接运行 `package.ps1` 默认会打印并保留 `STAGE=<Tools>\build-<GUID>\stage`，可直接运行该目录的品牌主程序（默认为 `Prism.exe`）验证。`files.nsh` 与 `stage` 同级，按构建时的实际清单逐一卸载文件、移除空目录。成功后核对终端的 `OUTPUT` 和 `SHA256`。
+未指定 `-Preset` 时，`-ClientVersion` 默认 `1.0.2`，与上游桌面和 CLI 版本独立。版本格式为三段十进制数，每段 0 至 65534，同一通道发布新包必须递增。`-Channel` 取 `stable`（默认）或 `beta`。脚本读取 `desktop\opencode-cli.version`，核对 `opencode-cli.exe --version`、仓库根 `package.json` 的版本和 Bun 版本，再用通用 Rust 模板生成带版本信息、品牌图标、公开配置及更新公钥的启动器。CLI 的版本检查也会写日志，脚本为它单独设置 XDG 目录。直接运行 `package.ps1` 默认会打印并保留 `STAGE=<Tools>\build-<GUID>\stage`，可直接运行该目录的品牌主程序（数智黄淮为 `SmartHuanghuai.exe`，未设置前缀时为 `Prism.exe`）验证。`files.nsh` 与 `stage` 同级，按构建时的实际清单逐一卸载文件、移除空目录。成功后核对终端的 `OUTPUT` 和 `SHA256`。
 
 `desktop` 请使用整套自编译输出或官方解压目录。`preset.ps1` 的 `Get-PrismDesktopFiles` 与 `Get-PrismClientFiles` 分别列出上游运行时和平台源码，包含 `client\oauth.ts`、账号与模型接入、原生启动器和插件。新版安装包不再带本机演示服务。请检查 `stage` 中没有服务端源码、个人账号文件、平台数据库、私钥或构建机上的配置。打包脚本不执行 Windows Authenticode 签名。每次重打包都要重新核对成品哈希。
 
@@ -83,12 +87,7 @@ if ($LASTEXITCODE -ne 0) { throw "打包失败，退出码 $LASTEXITCODE" }
 
 ## 品牌安装包
 
-管理员在后台保存品牌和打包配置后，导出 `preset.json`。文件带有唯一品牌标识、展示信息、服务地址、地址修改策略、模板与快捷操作开关、彩色图标、版本和通道。它会包含部署地址，请勿提交到仓库。打包时直接读取文件，不连接平台。可按以下命令构建。
-
-```powershell
-$win = '.\platform\client\native\windows'
-& "$win\package.ps1" -Tools $tools -Preset D:\Exports\preset.json -Output $out -ReleasePublicKey D:\Signing\release-public.pem
-```
+管理员在后台保存品牌和打包配置后，导出 `preset.json`。文件带有唯一品牌标识、展示信息、服务地址、地址修改策略、模板与快捷操作开关、彩色图标、版本和通道。它会包含部署地址，请勿提交到仓库。上面的 `-Preset` 命令直接读取该文件，不连接平台。
 
 预置配置内的版本和通道作为默认值，命令行额外指定时必须相符。需要签名时调用 `publish.ps1`，同时提供 `-Preset`、`-ClientVersion`、`-Channel`、`-PrivateKey`、`-ReleaseDirectory` 和 `-Tools`。两个脚本均可用 `-WorkDirectory` 指定临时构建目录。请在构建完成后收好安装程序和公钥，及时清理临时目录内的打包配置。
 
@@ -97,7 +96,7 @@ $win = '.\platform\client\native\windows'
 在干净的 Windows x64 构建机上执行以下命令。使用干净的官方 PowerShell x64 分发目录作为 `-PowerShellHome` 时，生成的工具包将附带便携 PowerShell。省略此参数时，离线机器需事先装好 PowerShell 7.2 或更高版本。
 
 ```powershell
-& "$win\New-OfflineKit.ps1" -Tools $tools -Output D:\Exports\prism-windows-x64-kit.zip -PowerShellHome $PSHOME
+& "$win\New-OfflineKit.ps1" -Tools $tools -Output D:\Exports\SmartHuanghuai-windows-x64-kit.zip -PowerShellHome $PSHOME
 ```
 
 始终使用新的输出文件名或目录。工具包按白名单打包上游运行时、Bun、NSIS、启动器与插件源码、签名脚本和节点脚本。不要把私钥、节点令牌或客户配置放在构建工具目录中。通过受控渠道将 ZIP 和 SHA-256 交付给管理员。服务器提供工具包下载的配置见[客户端管理](../../../CLIENT_MANAGEMENT.md)。
@@ -116,7 +115,7 @@ $win = '.\platform\client\native\windows'
 - 重启更新时，`launcher/src/session.rs` 使用当前 Windows 用户的 DPAPI 保护一次性的会话交接数据，绑定服务源、品牌、通道和目标版本，交接有效期为 10 分钟。新客户端须经服务端验证才能恢复登录，2.6.10 的旧会话仍按原期限到期。已记住设备的客户端使用设备凭据恢复。未记住时正常退出仍会注销，账号配置和历史保留。
 - 浏览器授权的本机回调页使用本次登录服务的品牌快照，显示名称、副标题、主题色、标志与图标。无有效品牌时使用通用文案。工作区窗口标题在启动时读取品牌，新对话页和关于页可在运行中读取最新快照。
 - 新版服务端签发 2 小时的访问令牌。「记住此设备」默认勾选，公用电脑请取消勾选。手动取消后，编辑地址和刷新服务能力都不会重新勾选。勾选时，`launcher/src/session.rs` 用当前用户的 DPAPI 加密已轮换的刷新凭据和工作区选择，绑定服务地址、品牌与通道。连续 7 天未续期或授权满 30 天需重新登录。退出登录时会清除本机凭据并请求服务端撤销授权。
-- 2.6.11 工作区任务栏与托盘优先使用后台的独立图标，缺少时回退到登录 Logo 或应用图标。用户已有的固定项可能保留 Windows 缓存图标。上游的「关闭到托盘」若另行启用，可能额外显示原生托盘图标。
+- 工作区任务栏与启动器托盘优先使用后台的独立图标，缺少时回退到登录 Logo 或应用图标。「关闭到托盘」使用当前工作区品牌，启动时使用工作区的内嵌图标。更换内嵌图标后需重建工作区、启动器和打包工具。用户已有的固定项可能保留 Windows 缓存图标。
 - 通用包保留 `prism-windows-x64-v1/<通道>`。品牌包在安装器 `Comments` 中记录 `prism-windows-x64-v3/<通道>/<品牌标识>`，签名也包含品牌标识。首次从通用包切换到品牌包请手动安装。以后更改同一品牌的名称或图标时保持其标识稳定，更新安装程序时按标识匹配，避免跨品牌覆盖。
 - 安装后，同一品牌的在线配置可修改桌面和开始菜单的受管快捷方式、窗口图标及已安装应用的展示信息。安装程序与 EXE 内嵌图标在下次打包后变化。安装目录、卸载登记键和本地会话目录始终使用稳定标识。升级前请保留上一版安装包和工作区备份。
 
@@ -185,12 +184,12 @@ Assert-PrismHash "$tools\nsis\makensis.exe" 'f2b2b7726ac0d4e720dff52bfca11a5518d
 Copy-Item -LiteralPath '.\packages\desktop\apps\desktop\assets\icon-dev\icon.ico' -Destination "$tools\prism.ico"
 ```
 
-运行第一节的打包命令，保持 `$tools` 指向刚准备好的目录。NSIS 自身输出的 `x86-unicode` 指安装向导，`Prism.exe` 和随包分发的程序是 x64。
+运行打包命令，保持 `$tools` 指向刚准备好的目录。NSIS 自身输出的 `x86-unicode` 指安装向导，`SmartHuanghuai.exe` 和随包分发的程序是 x64。
 
 ## 安装与验收
 
 - 在没有浏览器引擎缓存的测试工作区，选用足够长的本机数据目录，确保解包时 CEF 的文件路径达到 260 个字符以上。等引擎自动下载并验证后，在内置浏览器打开本地测试页、读取按钮、点击一次并确认页面变化。已有缓存会跳过首次解包，需单独验证从旧版升级后能续用缓存。
-- 双击安装包，默认安装在 `%LOCALAPPDATA%\Programs\OpenCode Prism`。用户可选空目录，升级时使用原目录。退出正在运行的客户端及后台任务后再升级。
+- 首次安装 `SmartHuanghuai.exe` 时默认使用 `%LOCALAPPDATA%\Programs\SmartHuanghuai`，用户可选其他空目录。旧版和自定义安装升级时沿用已登记的目录，包括 `%LOCALAPPDATA%\Programs\OpenCode Prism`。退出正在运行的客户端及后台任务后再升级。
 - 静默安装用下方命令。`/D=` 必须是最后一个参数，使用绝对路径，即使路径有空格也不要再给目录加内层引号。常规 `/S` 安装完成后不启动客户端。`/S /PRISMUPDATE` 由客户端更新流程调用，不能用 `/D=` 改到其他目录。
 - 从桌面或开始菜单打开客户端，检查首屏的服务地址、「在浏览器中登录」和客户端版本。在服务地址中填写与 `PLATFORM_ORIGIN` 一致的地址。确认「重新打开浏览器」「复制授权链接」和「取消登录」可用，取消或拒绝后能从客户端重试。
 - 验证品牌名、配色、公告和图标，切换地址后检查不串用旧品牌。分别验证关闭检查、无可用版本、取消登录页下载和拒绝错误签名。从 2.6.9 通过登录页升级到 2.6.10，完成向导后重新登录并检查历史。
@@ -201,8 +200,7 @@ Copy-Item -LiteralPath '.\packages\desktop\apps\desktop\assets\icon-dev\icon.ico
 - 通过 Windows“已安装的应用”卸载，或关闭客户端后执行安装目录内的 `Uninstall.exe /S`。核对两处快捷方式已移除，`%LOCALAPPDATA%\OpenCode Prism\User Data` 与用户项目保留。不要将用户目录或数据库交付给其他人。
 
 ```powershell
-$destination = Join-Path $env:LOCALAPPDATA 'Programs\OpenCode Prism'
-$install = Start-Process -FilePath $out -ArgumentList "/S /D=$destination" -WindowStyle Hidden -Wait -PassThru
+$install = Start-Process -FilePath $out -ArgumentList '/S' -WindowStyle Hidden -Wait -PassThru
 if ($install.ExitCode -ne 0) { throw "安装失败，退出码 $($install.ExitCode)" }
 ```
 

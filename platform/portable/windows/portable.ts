@@ -23,7 +23,7 @@ if (!postgres) {
     verifySQLite()
   } else {
     writeFileSync(key, randomBytes(32).toString("hex"), { flag: "wx" })
-    Bun.env.ADMIN_EMAIL = "admin@prism.local"
+    Bun.env.ADMIN_EMAIL = "admin@smarthuanghuai.local"
     Bun.env.ADMIN_PASSWORD = randomBytes(24).toString("base64url")
     console.log("\n首次管理员信息，请复制保存，关闭后不再显示。")
     console.log("Email:    " + Bun.env.ADMIN_EMAIL)

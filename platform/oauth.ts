@@ -41,12 +41,15 @@ const idle = 7 * 24 * hour
 const lifetime = 30 * 24 * hour
 
 export async function account(sid: string) {
-  const [actor] = await rows<{ email: string; root: number }>(
-    "select u.email,u.root from sessions s join users u using(email) where u.status='正常' and hash=? and expires>?",
+  const [actor] = await rows<{ email: string; root: number; campusId: string | null }>(
+    `select u.email,u.root,i.subject "campusId" from sessions s join users u using(email)
+     left join campus_accounts c on c.email=u.email
+     left join login_identities i on i.provider=c.provider and i.email=c.email
+     where u.status='正常' and s.hash=? and s.expires>?`,
     sid,
     Date.now(),
   )
-  return actor
+  return actor && { ...actor, campus: !!actor.campusId }
 }
 
 export async function newSession(email: string, origin: string, desktop = false) {
@@ -150,7 +153,8 @@ export async function desktopAction(
   const request = desktopRequest(input.query)
   const user = await account(sid)
   const { redirect, challenge, rememberDevice, deviceName } = request
-  if (action === "授权信息") return { email: user?.email ?? null, origin, client, redirect, rememberDevice, deviceName }
+  if (action === "授权信息")
+    return { email: user?.email ?? null, campusId: user?.campusId, origin, client, redirect, rememberDevice, deviceName }
   if (typeof input.approve !== "boolean") fail(400, "请确认或拒绝授权")
   const callback = new URL(request.redirect)
   callback.searchParams.set("state", request.state)

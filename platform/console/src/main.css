@@ -14,7 +14,7 @@
 }
 @layer base {
   :root {
-    --brand: #335cff;
+    --brand: #004e8c;
     --brand-ink: #fff;
     --brand-light: color-mix(in srgb, var(--brand) 24%, white);
     --brand-soft: color-mix(in srgb, var(--brand) 10%, white);
@@ -208,8 +208,11 @@
   }
   .artwork {
     background:
-      radial-gradient(ellipse at 70% 38%, color-mix(in srgb, var(--brand) 32%, #152b44), transparent 60%),
-      linear-gradient(135deg, color-mix(in srgb, var(--brand) 18%, #152b44), #08192d);
+      radial-gradient(ellipse at 50% 26%, color-mix(in srgb, var(--brand) 44%, #003566), transparent 76%),
+      linear-gradient(155deg, color-mix(in srgb, var(--brand) 34%, #09284a), #041f39);
+  }
+  .artwork[data-campus] {
+    background: radial-gradient(ellipse at 50% 23%, var(--brand), #022343 96%);
   }
 }
 @layer base {

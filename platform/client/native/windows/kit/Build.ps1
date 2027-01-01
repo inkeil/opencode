@@ -25,7 +25,7 @@ $null = New-Item -ItemType Directory -Path $work
 try {
     $result = Join-Path $work 'result'
     $null = [IO.Directory]::CreateDirectory($result)
-    $name = "$($settings.brand.name)-$($settings.version)-$($settings.channel).exe"
+    $name = Get-PrismInstallerName $settings
     $exe = Join-Path $result $name
     $options = @{
         Tools = Join-Path $PSScriptRoot 'tools'

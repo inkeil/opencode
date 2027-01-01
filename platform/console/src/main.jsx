@@ -83,6 +83,7 @@ function Shell({ logout, loading }) {
   const { s, space, switchSpace, tab, go, busy, refresh } = useConsole()
   const [nav, setNav] = useState(false)
   const role = s.user.root ? "平台管理员" : s.manager ? "工作区管理员" : s.active ? "工作区成员" : "普通账号"
+  const account = s.user.campusId || s.user.email
   const section = groups(s).find((g) => g.items.includes(tab))?.label || "账号"
   const Page = pages[tab][2]
   useEffect(() => {
@@ -127,8 +128,8 @@ function Shell({ logout, loading }) {
           (nav ? "flex" : "hidden lg:flex")
         }
       >
-        <div className="flex h-[72px] shrink-0 items-center gap-2.5 px-6">
-          <BrandIcon logoUrl={brand.logoUrl} />
+        <div className="flex h-[76px] shrink-0 items-center gap-2.5 px-5">
+          <BrandIcon logoUrl={brand.logoUrl} className="size-10" />
           <div className="min-w-0">
             <div className="truncate text-base font-bold tracking-tight" title={brand.name}>
               {brand.name}
@@ -179,11 +180,11 @@ function Shell({ logout, loading }) {
           {link("个人设置")}
           <div className="mt-1 flex items-center gap-2.5 py-2 pl-2">
             <span className="grid size-8 shrink-0 place-items-center rounded-full bg-accent-soft font-semibold text-accent-text">
-              {s.user.email.slice(0, 1).toUpperCase()}
+              {account.slice(0, 1).toUpperCase()}
             </span>
             <div className="min-w-0 flex-1">
-              <div className="truncate text-[13px] font-medium" title={s.user.email}>
-                {s.user.email}
+              <div className="truncate text-[13px] font-medium" title={account}>
+                {account}
               </div>
               <div className="text-xs text-slate-500">{role}</div>
             </div>
@@ -401,8 +402,10 @@ function App({ result }) {
       ) : s === null ? (
         <Login error={loginError} logoutUrl={logoutUrl} />
       ) : (
-        <div className="grid min-h-dvh place-items-center">
-          <LoaderCircle className="animate-spin text-accent" />
+        <div className="grid min-h-dvh place-content-center justify-items-center gap-4 px-6 text-center" role="status">
+          <BrandIcon logoUrl={brand.logoUrl} className="size-16" />
+          <p className="text-lg font-semibold wrap-anywhere">{brand.name}</p>
+          <LoaderCircle aria-label="正在加载" className="size-5 animate-spin text-accent" />
         </div>
       )}
       {prompt && (

@@ -1,7 +1,7 @@
 import { mkdtempSync, mkdirSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { ClientError, current, discard, login, logout, origin, requireModel, saved, summary } from "./account"
+import { ClientError, current, defaultBrand, discard, login, logout, origin, requireModel, saved, summary } from "./account"
 import { authorize } from "./oauth"
 import { connect } from "./opencode"
 
@@ -27,6 +27,7 @@ export function desktop() {
     ["/window.js", "window.js"],
     ["/window.css", "window.css"],
     ["/style.css", "../style.css"],
+    ["/huanghuai.png", "../web/huanghuai.png"],
   ])
   const state: { busy: boolean; service?: Awaited<ReturnType<typeof connect>>; identity?: string } = { busy: false }
   let flow: ReturnType<typeof authorize> | undefined
@@ -155,7 +156,7 @@ export function desktop() {
     },
   })
   const link = server.url.href + "#" + key
-  console.log("工作区 · 仅限本机，请勿分享链接\n" + link)
+  console.log(defaultBrand.name + " · 仅限本机，请勿分享链接\n" + link)
   process.on("exit", () => rmSync(dir, { recursive: true, force: true }))
   for (const signal of ["SIGINT", "SIGTERM"])
     process.once(signal, async () => {

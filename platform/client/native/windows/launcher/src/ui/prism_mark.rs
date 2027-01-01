@@ -1,4 +1,4 @@
-// Match the default artwork in platform/console/public/prism.svg.
+// Fallback for older unbranded installations without a packaged logo.
 // Rune supplies the outer SVG and scales the artwork to the requested size.
 static PRISM: rune::Icon = rune::Icon {
     name: "prism-default",

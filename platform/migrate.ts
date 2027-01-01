@@ -34,6 +34,8 @@ const keys: Record<Table, string> = {
   login_providers: "id",
   login_identities: "provider,subject",
   spaces: "id",
+  campus_enrollment: "provider",
+  campus_accounts: "email",
   members: "space,email",
   removed_budgets: "space,email",
   sessions: "hash",
@@ -162,6 +164,8 @@ export async function transfer(source: Backend, target: Backend, backup: boolean
             "model_code_modes",
             "login_providers",
             "login_identities",
+            "campus_enrollment",
+            "campus_accounts",
             "device_sessions",
             "device_refreshes",
             "cas_sessions",
@@ -234,7 +238,7 @@ async function main() {
   const output = destination ? resolve(destination) : ""
   if (!["postgres", "sqlite", "status", "backup"].includes(mode)) throw Error()
   if (mode !== "status") {
-    phase = "请先停止 Prism 服务，并确认数据目录可写"
+    phase = "请先停止平台服务，并确认数据目录可写"
     acquire()
   }
   phase = "请核对数据库选择文件与环境变量"

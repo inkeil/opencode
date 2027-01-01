@@ -3,7 +3,7 @@ import { dirname, join } from "node:path"
 import { lstat, mkdir, open, readFile, rename, unlink, writeFile } from "node:fs/promises"
 import { path } from "./database"
 import { asset, brandPrefix, readManifest, root, settings, trustedKey, verifiedFile } from "./management"
-import { digest, regular, validBrand, validRelease, validVersion, type Release } from "./release"
+import { digest, installerName, regular, validBrand, validRelease, validVersion, type Release } from "./release"
 import { fail, hash, log, rows, run, secret, transaction } from "./store"
 
 type Actor = { email: string; root: number }
@@ -255,26 +255,30 @@ export async function buildAction(
 export async function downloadBuild(req: Request, id: string, user: Actor | undefined) {
   if (!user?.root) fail(403, "请以平台管理员身份登录")
   if (req.method !== "GET") fail(405, "仅支持 GET")
-  const headers = {
+  const headers = new Headers({
     "Cache-Control": "private, no-store",
     "X-Content-Type-Options": "nosniff",
     "Content-Type": "application/octet-stream",
-    "Content-Disposition": 'attachment; filename="prism-windows-x64-kit.zip"',
-  }
+  })
   if (id === "kit") {
     const file = await kitFile()
-    if (file) return new Response(Bun.file(file), { headers })
+    if (!file) fail(404, "没有可用的构建文件")
+    const name = brandPrefix((await settings()).brand.filePrefix) || "prism"
+    headers.set("Content-Disposition", `attachment; filename="${name}-windows-x64-kit.zip"`)
+    return new Response(Bun.file(file), { headers })
   }
   if (!validBrand(id)) fail(404, "没有可用的构建文件")
-  const [job] = await rows<Job>(prefix + "where id=?", id)
+  const [job] = await rows<Job & { preset: string }>("select * from client_builds where id=? and state='已完成'", id)
   const file = job && (await output(job))
   if (!file) fail(404, "请检查构建结果、签名和安装包")
-  const suffix = "-" + job.version + "-" + job.channel + ".exe"
-  headers["Content-Disposition"] =
-    'attachment; filename="Prism' +
-    suffix +
-    "\"; filename*=UTF-8''" +
-    encodeURIComponent(job.name + suffix).replaceAll("'", "%27")
+  const filePrefix = job.preset && brandPrefix(JSON.parse(job.preset).brand.filePrefix)
+  if (filePrefix) {
+    headers.set("Content-Disposition", `attachment; filename="${installerName(filePrefix, job.version, job.channel)}"`)
+    return new Response(Bun.file(file), { headers })
+  }
+  const suffix = `-${job.version}-${job.channel}.exe`
+  const display = encodeURIComponent(job.name + suffix).replaceAll("'", "%27")
+  headers.set("Content-Disposition", `attachment; filename="Prism${suffix}"; filename*=UTF-8''${display}`)
   return new Response(Bun.file(file), { headers })
 }
 
@@ -377,7 +381,9 @@ async function complete(
 ) {
   const [task] = await rows<{ preset: string }>("select preset from client_builds where id=? and state='构建中'", job.id)
   if (!task) fail(409, "任务已取消或已结束")
-  const migration = JSON.parse(task.preset).migration === true
+  const config = JSON.parse(task.preset)
+  const migration = config.migration === true
+  const filePrefix = brandPrefix(config.brand.filePrefix ?? "")
   if (
     !validRelease(item, key) ||
     (migration ? item.format !== undefined : item.format !== 3) ||
@@ -402,11 +408,13 @@ async function complete(
       fail(409, "同一通道已存在该版本")
     await rename(file, asset(item))
     await writeFile(dest, JSON.stringify(item) + "\n", { flag: "wx", mode: 0o600 })
+    // Keep only the original filename prefix when discarding the build configuration and images.
     await run(
-      "update client_builds set updated=?,state='已完成',detail='已完成签名，分发状态见「版本发布」',sha256=?,size=?,preset='',lease='' where id=?",
+      "update client_builds set updated=?,state='已完成',detail='已完成签名，分发状态见「版本发布」',sha256=?,size=?,preset=?,lease='' where id=?",
       Date.now(),
       item.sha256,
       item.size,
+      filePrefix ? JSON.stringify({ brand: { filePrefix } }) : "",
       job.id,
     )
     await record(job.id, 100, "安装包校验通过，已提交至「版本发布」等待审批")

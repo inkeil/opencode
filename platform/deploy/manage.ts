@@ -52,7 +52,7 @@ async function initialize() {
   failure = "初始化失败，请检查数据卷权限和空间。已有数据不会被覆盖"
   const stage = path + ".initial-" + crypto.randomUUID()
   const db = open(current, stage)
-  const email = "admin@prism.local"
+  const email = "admin@smarthuanghuai.local"
   const password = randomBytes(24).toString("base64url")
   try {
     try {

@@ -14,6 +14,20 @@ async function identity(desktop: string, check: boolean) {
       'option_env!("OPENCODE_RUNE_WINDOW_TITLE").unwrap_or(fallback)',
       'opencode_ui::prism_identity::title().or(option_env!("OPENCODE_RUNE_WINDOW_TITLE")).unwrap_or(fallback)',
     ],
+    // The desktop owns a second tray icon when the last window is hidden.
+    [
+      app + "/workspace/windows/tray.rs",
+      "let spec = TraySpec::new(product.id(), product.name(), TrayIcon::from_png(png)?)",
+      `let display = opencode_ui::prism_identity::current();
+    let name = display.as_ref().map(|d| d.name())
+        .unwrap_or_else(|| opencode_ui::prism_identity::title().unwrap_or(product.name()));
+    let icon = match display.as_ref().and_then(|d| d.logo_png()).and_then(|png| TrayIcon::from_png(png).ok()) {
+        Some(icon) => icon,
+        None => TrayIcon::from_png(png)?,
+    };
+    let spec = TraySpec::new(product.id(), name, icon)`,
+    ],
+    [app + "/workspace/windows/tray.rs", ".tooltip(product.name())", ".tooltip(name)"],
     [
       app + "/shell/view/regions.rs",
       "draft::composer_stamp(s, p),",
@@ -68,6 +82,20 @@ async function identity(desktop: string, check: boolean) {
     if (source.includes(replacement)) continue
     if (source.split(before).length !== 2) throw Error("上游工作区品牌入口已变更，请检查 " + file)
     if (!check) await Bun.write(target, source.replace(before, replacement))
+  }
+  // The DLL loads its own icon resource before the launcher can set WM_SETICON.
+  // Both channels also embed a small PNG for the desktop's close-to-tray fallback.
+  for (const [source, file] of [
+    ["SmartHuanghuai.ico", "icon.ico"],
+    ["SmartHuanghuai-32.png", "32x32.png"],
+  ] as const) {
+    const icon = Bun.file(join(import.meta.dir, "../resources", source))
+    if (!(await icon.exists())) throw Error("缺少 Windows 品牌图标 " + source)
+    for (const folder of ["icon-prod", "icon-dev"]) {
+      const target = join(desktop, "apps/desktop/assets", folder, file)
+      if (!(await Bun.file(target).exists())) throw Error("上游工作区图标路径已变更，请检查 " + target)
+      if (!check) await Bun.write(target, icon)
+    }
   }
   if (!check) {
     await Bun.write(join(desktop, ui, "prism_identity.rs"), Bun.file(join(import.meta.dir, "identity.rs")))

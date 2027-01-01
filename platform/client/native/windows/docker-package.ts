@@ -1,9 +1,9 @@
 // Stamp the shared Rust launcher template without running Windows binaries.
 import { createPrivateKey, createPublicKey } from "node:crypto"
 import { copyFile, mkdir, readdir, readFile, writeFile } from "node:fs/promises"
-import { dirname, join } from "node:path"
+import { basename, dirname, join } from "node:path"
 import { parseArgs } from "node:util"
-import { regular, validVersion, validBrand, releaseKey } from "../../../release"
+import { installerName, regular, validVersion, validBrand, releaseKey } from "../../../release"
 import { verifyAstGrep } from "./ast-grep"
 import { verifyBrowse } from "./browse"
 
@@ -22,7 +22,6 @@ const platform = join(src, "../../..")
 const work = args.work!
 const tools = args.tools!
 const stage = join(work, "stage")
-const setup = join(work, "Prism-Installer.exe")
 
 async function execute(command: string[]) {
   const proc = Bun.spawn(command, { cwd: work, stdin: "ignore", stdout: "inherit", stderr: "inherit" })
@@ -167,6 +166,11 @@ await writeFile(join(work, "public.json"), JSON.stringify({
 const desktop = join(tools, "desktop")
 await execute([process.execPath, "--no-env-file", join(tools, "stamp.js"), tools, work, desktop])
 const names = await Bun.file(join(work, "names.json")).json()
+// stamp.js has validated the prefix and generated the launcher filename.
+const setup = join(
+  work,
+  brand.filePrefix ? installerName(basename(names.main, ".exe"), version, channel) : "Prism-Installer.exe",
+)
 console.log("PRISM_STAGE=stage")
 const files = [names.main]
 async function include(root: string, file: string, folder: string) {
@@ -185,8 +189,14 @@ for (const file of [
   "THIRD_PARTY_NOTICES.md",
 ])
   await include(desktop, file, "desktop")
-if (await Bun.file(join(desktop, "notification-icon.png")).exists())
+const notification = data.icon || data.logo
+if (notification) {
+  const path = join("desktop", "notification-icon.png")
+  await writeFile(join(stage, path), Buffer.from(notification.slice(22), "base64"))
+  files.push(path)
+} else if (await Bun.file(join(desktop, "notification-icon.png")).exists()) {
   await include(desktop, "notification-icon.png", "desktop")
+}
 for (const f of await readdir(join(desktop, "i18n"))) {
   if (/^[a-z0-9_-]+\.(txt|spans)$/i.test(f)) await include(desktop, "i18n/" + f, "desktop")
 }

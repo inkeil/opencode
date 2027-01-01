@@ -3,6 +3,13 @@ import { join } from "node:path"
 import { mkdirSync, renameSync, writeFileSync, unlinkSync, readFileSync } from "node:fs"
 import type { Profile } from "../profile"
 
+export const defaultBrand = {
+  name: "数智黄淮",
+  subtitle: "黄淮学院智能体工作台",
+  vendor: "黄淮学院",
+  accent: "#004E8C",
+}
+
 export type Account = { token: string; expires: number; space?: number; model?: string }
 type Space = { id: number; name: string; role: string }
 export type Summary = {

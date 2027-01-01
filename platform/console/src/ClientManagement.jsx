@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react"
 import { Monitor, RefreshCw, RotateCcw, Upload } from "lucide-react"
-import { BrandIcon, foreground, useBrand } from "./Brand"
+import campusIcon from "../public/huanghuai.png?inline"
+import { BrandIcon, defaultBrand, foreground, useBrand } from "./Brand"
 import ClientBuild from "./ClientBuild"
 import { useConsole } from "./context"
 import { Badge, Button, CopyValue, Empty, Field, Notice, Panel, Tabs, date } from "./ui"
@@ -104,7 +105,7 @@ function FilePrefix({ value, change }) {
           value={value}
           onChange={(e) => change("filePrefix", e.target.value)}
           maxLength={32}
-          placeholder="例如 TeamDesk"
+          placeholder="例如 SmartHuanghuai"
           spellCheck={false}
           aria-invalid={!!error}
           aria-describedby="brand-files-preview"
@@ -132,11 +133,25 @@ function FilePrefix({ value, change }) {
   )
 }
 
-function BrandEditor({ brand, logo, icon, hasIcon, change, selectImage }) {
-  const accent = /^#[0-9a-f]{6}$/i.test(brand.accent) ? brand.accent : "#335cff"
+function BrandEditor({ brand, logo, icon, hasIcon, change, selectImage, campus, applyCampus, dirty }) {
+  const accent = /^#[0-9a-f]{6}$/i.test(brand.accent) ? brand.accent : defaultBrand.accent
   const logoUrl = logo?.url ?? brand.logoUrl
   return (
-    <Panel title="平台品牌" description="登录、桌面授权和控制台使用同一品牌。更改展示名称不会移动账号和历史记录。">
+    <Panel
+      title="平台品牌"
+      description="网关登录、桌面授权和管理控制台共用此品牌。"
+      actions={
+        <Button
+          variant="secondary"
+          disabled={dirty}
+          title={dirty ? "请先保存或放弃当前修改" : "应用校方配色、应用图标和打包名称"}
+          onClick={applyCampus}
+        >
+          <img className="size-5" src={campusIcon} alt="" />
+          应用{campus.name}
+        </Button>
+      }
+    >
       <div className="grid items-start gap-6 border-t border-slate-100 p-5 xl:grid-cols-[1fr_320px]">
         <div className="grid min-w-0 gap-4">
           <Field label="应用名称" hint="支持中文，最多 36 个字符，同时用作 Windows 快捷方式名称。">
@@ -161,7 +176,7 @@ function BrandEditor({ brand, logo, icon, hasIcon, change, selectImage }) {
                 required
                 maxLength={7}
                 pattern="#[0-9a-fA-F]{6}"
-                placeholder="#335cff"
+                placeholder={defaultBrand.accent}
               />
             </Field>
             <input
@@ -180,7 +195,7 @@ function BrandEditor({ brand, logo, icon, hasIcon, change, selectImage }) {
           />
           <Artwork
             title="软件图标"
-            hint="用于 Windows 安装包和快捷方式。尺寸与大小限制同上，留空时沿用品牌图标。"
+            hint="用于浏览器标签页、Windows 安装包、快捷方式、任务栏和系统托盘。留空时沿用品牌图标。"
             custom={hasIcon}
             change={(file) => selectImage("icon", file)}
           />
@@ -337,6 +352,7 @@ export default function ClientManagement() {
   const sequence = useRef(0)
   const locked = !!pending || busy
   const initial = snapshot?.brand.id === "default"
+  const campus = snapshot?.campusBrand ?? defaultBrand
   const hasIcon = !!(icon?.url ?? snapshot?.icon)
   const dirty =
     !!snapshot &&
@@ -413,6 +429,32 @@ export default function ClientManagement() {
     } finally {
       setPending("")
     }
+  }
+  async function applyCampus() {
+    if (locked || dirty) return
+    if (!(await confirm({
+      title: "应用" + campus.name,
+      body:
+        "将替换平台名称、副标题、主题色、厂商、版权和两处图标，打包前缀改为 " + campus.filePrefix +
+        "。账号、认证方式、服务地址和远程策略保持不变。\n" +
+        (initial ? "首次保存会生成固定的品牌标识。\n" : "") +
+        "网页会立即更新。已安装程序的文件名和内嵌图标需在重新打包安装后更新。",
+      confirm: "确认应用",
+    }))) return
+    // Older gateways don't have a built-in campus icon to restore on reset.
+    const image = snapshot.campusBrand ? "" : campusIcon
+    await write(
+      "保存客户端配置",
+      {
+        revision: snapshot.revision,
+        brand: Object.fromEntries(brandFields.map((key) => [key, campus[key]])),
+        logo: image,
+        icon: image,
+        packaging: snapshot.packaging,
+        config: snapshot.config,
+      },
+      "已应用" + campus.name + "品牌",
+    )
   }
   async function save(e) {
     e.preventDefault()
@@ -544,6 +586,9 @@ export default function ClientManagement() {
                 logo={logo}
                 icon={icon}
                 hasIcon={hasIcon}
+                campus={campus}
+                applyCampus={applyCampus}
+                dirty={dirty}
                 change={(key, value) => setBrand({ ...brand, [key]: value })}
                 selectImage={selectImage}
               />

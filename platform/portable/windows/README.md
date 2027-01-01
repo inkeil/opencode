@@ -1,10 +1,10 @@
-# OpenCode Prism 本机服务端（Windows x64）
+# 数智黄淮（Smart Huanghuai）本机服务端（Windows x64）
 
 ## 客户端登录与快捷登录
 
 本版支持[校园 CAS 登录](CAS.md)、[独立品牌、远程策略和 Windows 版本发布](CLIENT_MANAGEMENT.md)。从「平台管理 → 客户端管理」设置。便携服务默认只在本机回环地址提供服务，供独立验证。学校部署和移动端访问请使用有 HTTPS 入口的服务器。便携包不含发布私钥和学校凭据。带 `Start-Builder.cmd` 的版本附带可离线使用的 Windows 客户端工具包。
 
-请使用支持浏览器授权的新版 Prism 客户端。填入本机服务地址，点击「在浏览器中登录」，核对账号和权限后允许授权，返回客户端选择工作区。旧客户端的密码登录接口已停用。
+请使用支持浏览器授权的新版数智黄淮客户端。填入本机服务地址，点击「在浏览器中登录」，核对账号和权限后允许授权，返回客户端选择工作区。旧客户端的密码登录接口已停用。
 
 管理员可在「个人设置 → 平台登录方式」新增 GitHub 或通用 OAuth 2.0 应用。将页面显示的固定回调地址登记到应用，填写 Client ID 和 Client Secret，启用并保存。通用服务还需支持 HTTPS、PKCE S256、表单提交密钥和 Bearer 用户信息接口。成员先用原账号登录，在「我的快捷登录」绑定。隔离网络可继续使用邮箱密码，或接入可达的企业授权服务。更换服务端口后须同步更新第三方应用的回调地址。
 
@@ -25,8 +25,8 @@
 
 1. 先从可信渠道核对便携包的 SHA-256，再完整解压到自己的本机短路径。构建机需要 64 位 Windows 和至少 3 GB 可用磁盘空间。
 2. 启动 `Start.cmd` 后，另行双击 `Start-Builder.cmd`，保持两个窗口打开。启动器校验附带工具包的 SHA-256，解压至当前用户专用的临时目录。首次运行会生成独立的测试发布密钥和节点令牌。后续启动沿用这些凭据。无需安装 PowerShell 7 或联网下载依赖。
-3. 在「客户端管理」保存品牌，打开「客户端打包」，使用与便携服务相同的本机地址。节点在线后单击打包，完成后下载测试安装程序，按需在「版本发布」审批。该测试包预置本机回环地址，仅适用于同一台电脑。更换服务端口时两个启动器都要带上同一 `-Port`。
-4. 需要在另一台离线电脑上打包时，下载工具包和配置。解压后将配置放在同级并命名为 `preset.json`，双击 `Build.cmd`。无需启动本机构建节点。默认生成手动安装版，签名发布见包内 README。
+3. 在「客户端管理」保存品牌，打开「客户端打包」，使用与便携服务相同的本机地址。节点在线后单击打包，完成后下载安装程序，按需在「版本发布」审批。使用默认前缀和正式通道时，1.0.0 版的安装包名为 `SmartHuanghuai-1.0.0-stable-windows-x64.exe`。预置本机回环地址的安装包仅适用于同一台电脑。更换服务端口时两个启动器都要带上同一 `-Port`。
+4. 需要在另一台离线电脑上打包时，下载工具包（默认名为 `SmartHuanghuai-windows-x64-kit.zip`）和配置。解压工具包，将配置命名为 `preset.json`，放到 `Build.cmd` 旁，再双击 `Build.cmd`。无需启动本机构建节点。默认生成手动安装版，签名发布见包内 README。
 
 构建节点默认使用 `%LOCALAPPDATA%\PrismBuilder-<服务目录摘要>`。需要切换磁盘时，请在首次启动前指定一个独立的新目录，之后始终使用相同路径。以下命令只检查一次队列，最多处理一个任务后退出。持续运行时去掉 `-Once`。
 
@@ -68,10 +68,12 @@
 
 在源码仓库根目录运行下列命令。提供已核验的 Windows x64 Bun（测试版本 1.4.4）及其对应的 BUN-LICENSE.md。如许可文件不在同目录，可用 -BunLicensePath 指定。输出必须是尚不存在的 ZIP。构建仅取列明的应用文件、启动器、运行时及许可，没有依赖下载步骤。
 
-    powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\platform\portable\windows\build.ps1 -BunPath D:\tools\bun.exe -Output D:\dist\Prism-Server.zip
+    powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\platform\portable\windows\build.ps1 -BunPath D:\tools\bun.exe -Output D:\dist\SmartHuanghuai-Server.zip
 
 默认只打包服务端。若需附带本机打包功能，先使用配套源码的 `platform/client/native/windows/New-OfflineKit.ps1` 和 `-PowerShellHome` 创建完整工具包，核对 SHA-256 后再用下列命令打包。不要提供他人修改过的 ZIP。脚本会核验工具包结构和关键脚本版本，并原样嵌入工具包及其摘要。
 
-    powershell.exe -NoProfile -File .\platform\portable\windows\build.ps1 -BunPath D:\tools\bun.exe -Output D:\dist\Prism-Server-WithBuilder.zip -OfflineKit D:\dist\prism-windows-x64-kit.zip
+    powershell.exe -NoProfile -File .\platform\portable\windows\build.ps1 -BunPath D:\tools\bun.exe -Output D:\dist\SmartHuanghuai-Server-WithBuilder.zip -OfflineKit D:\dist\SmartHuanghuai-windows-x64-kit.zip
+
+便携服务端 ZIP 内仍使用 `runtime/prism-windows-x64-kit.zip` 存放工具包。升级时保留原构建目录和凭据。
 
 程序许可见根目录 LICENSE，运行时及其第三方组件说明见 runtime/BUN-LICENSE.md。SQLite 支持离线启动，使用 PostgreSQL 或访问远程模型时需要可连接对应服务。
