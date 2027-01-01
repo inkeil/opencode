@@ -107,6 +107,7 @@
     "**/*.d.ts",
     "**/sdk.gen.ts",
     "packages/core/src/provider-packages.generated.ts",
+    "platform/web/app.js",
     "packages/cli-rs/**",
     "packages/desktop/**",
     "packages/plugins/figma/skills/**",
